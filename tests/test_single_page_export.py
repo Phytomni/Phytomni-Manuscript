@@ -69,7 +69,7 @@ def test_never_discard_uncertain_or_nonempty_pages(tmp_path, extra, options):
 def test_empty_clipped_text_only_in_known_supplementary_exports(tmp_path, panel, text, accepted):
     extra = b"q 0 0 6000 3.125 re W* n q 3 0 0 3 0 -1693 cm /G3 gs BT " + text + b" ET Q Q"
     doc = pdf(tmp_path, [CHART, OVERFLOW + extra])
-    path = tmp_path / f"Supplementary Fig. 16/output/supplementary_fig.16{panel}.line.pdf"
+    path = tmp_path / f"Supplementary Fig. 17/output/supplementary_fig.17{panel}.line.pdf"
     path.parent.mkdir(parents=True)
     doc.rename(path)
     if accepted:

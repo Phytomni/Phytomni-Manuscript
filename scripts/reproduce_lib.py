@@ -275,7 +275,10 @@ def validate_figure_sources(manifest: dict[str, Any], repo_root: Path) -> list[s
         if notebook.get("metadata", {}).get("kernelspec", {}).get("name") != expected:
             problems.append(f"notebook kernel must be {expected}: {rel}")
     for directory in sorted(repo_root.iterdir()):
-        if not directory.is_dir() or not re.fullmatch(r"(?:Fig|Extended Data Fig|Supplementary Fig)\. \d+(?:-\d+)?", directory.name):
+        if not directory.is_dir() or not re.fullmatch(
+            r"(?:Fig|Extended Data Fig|Supplementary Fig)\. \d+(?:-\d+)?"
+            r"(?: and Supplementary Fig\. \d+)?", directory.name
+        ):
             continue
         for path in sorted(directory.rglob("*")):
             relative = path.relative_to(repo_root)

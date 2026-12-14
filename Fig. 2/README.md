@@ -3,7 +3,7 @@
 `fig. 2.ipynb` renders Fig. 2a-c and the right-hand Fig. 2g-h panels from the
 tracked TSV files in this directory. The authoritative target and input list is
 [`reproduce.manifest.yaml`](../reproduce.manifest.yaml). Fig. 2d-f and the left-hand
-Fig. 2g-h Elo panels are rendered by the Supplementary Fig. 12-15 notebook.
+Fig. 2g-h Elo panels are rendered by the Supplementary Fig. 13-16 notebook.
 
 ## Render frozen panels
 
@@ -17,7 +17,7 @@ From the repository root, run both targets for the complete Fig. 2 panel set:
 The runner sets `PHYTOMNI_SAVE=1`, executes isolated copies, and checks newly
 generated artifacts before publishing them. The Fig. 2 notebook writes Fig. 2a-c
 and Fig. 2g-h (right) into `Fig. 2/output/`. Ranking panels are written into
-`Supplementary Fig. 12-15/output/`; these include Fig. 2d-f and Fig. 2g-h (left)
+`Supplementary Fig. 13-16/output/`; these include Fig. 2d-f and Fig. 2g-h (left)
 with `.score.bar` filenames for the latter Elo bars.
 
 The left-hand Fig. 2g-h panels reuse the well-studied and uncharacterized Elo
@@ -25,7 +25,7 @@ summaries, respectively, with the Fig. 2f y-axis range `[1200, 1700]`.
 The right-hand panels show BERTScore precision and internal hallucination rate,
 respectively, with ranges `[0.47, 0.58]` and `[0.1, 0.7]`. Rendering uses the
 frozen inputs; it does not refit rankings, contact a model, or require private
-workbooks. See the [ranking-data guide](<../Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md>)
+workbooks. See the [ranking-data guide](<../Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/README.md>)
 for public numerical recomputation and the separately controlled publication
 refresh.
 
@@ -103,7 +103,7 @@ It neither loads the BERTScore model nor writes any output.
 python -m scripts.freeze_fig2_gene_metrics --validate-only \
   --source-workbook /absolute/path/to/source.xlsx \
   --claude-archive /absolute/path/to/Claude.zip \
-  --gene-categories "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/gene_categories.tsv"
+  --gene-categories "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/gene_categories.tsv"
 ```
 
 ### Recompute metrics from recorded judgments (authors only)
@@ -123,7 +123,7 @@ DEEPGENOME_MAX_CONCURRENT=4 \
   python -m scripts.freeze_fig2_gene_metrics \
   --source-workbook /absolute/path/to/source.xlsx \
   --claude-archive /absolute/path/to/Claude.zip \
-  --gene-categories "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/gene_categories.tsv" \
+  --gene-categories "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/gene_categories.tsv" \
   --judgment-dir /absolute/path/to/frozen/judgment-logs \
   --hallucination-notebook "DeepGenomeAgent Evaluation/score_hallucination.ipynb" \
   --frozen-dir "Fig. 2/PhytoBench-Gene-metrics-for_plot" \
@@ -131,7 +131,7 @@ DEEPGENOME_MAX_CONCURRENT=4 \
 ```
 
 Neither output directory may point into the
-[ranking publication](<../Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md>).
+[ranking publication](<../Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/README.md>).
 Generating [new live judgments](<../DeepGenomeAgent Evaluation/README.md#run-a-new-live-evaluation>)
 is a separate evaluation, not a substitute for replaying the recorded logs.
 None of these steps is necessary for rendering the frozen figures.

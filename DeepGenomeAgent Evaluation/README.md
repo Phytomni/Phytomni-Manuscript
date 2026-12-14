@@ -3,7 +3,7 @@
 This directory contains evaluation notebooks, not figure-rendering targets.
 Commands below run from the repository root. For rendering existing results,
 use the [repository guide](../README.md), [Fig. 2 input guide](<../Fig. 2/README.md>),
-or [ranking-data guide](<../Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md>).
+or [ranking-data guide](<../Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/README.md>).
 
 ## Public ranking data and numerical recomputation
 
@@ -15,10 +15,10 @@ the fields; the [public category map](supplementary/expert_panel_category_map.ts
 describes privacy-reviewed demographic aggregation, not row-level demographics.
 
 For a 100-replicate preview or a separately authorized full comparison, use
-the [public recomputation command](<../Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md#recompute-public-ranking-statistics>).
+the [public recomputation command](<../Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/README.md#recompute-public-ranking-statistics>).
 It writes independent results from public inputs without a model service.
 Public recomputation cannot reconstruct individual demographics or replace
-the [author-only publication refresh](<../Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md#author-only-publication-refresh>).
+the [author-only publication refresh](<../Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/README.md#author-only-publication-refresh>).
 
 ## Plackett–Luce scoring notebook
 

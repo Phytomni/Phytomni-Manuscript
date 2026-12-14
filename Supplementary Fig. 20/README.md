@@ -1,10 +1,10 @@
-# Supplementary Fig. 19: external benchmark inputs
+# Supplementary Fig. 20: external benchmark inputs
 
 The notebook renders the four SeedBench task summaries (panel a) and the
 AA-Omniscience hallucination-rate comparison (panel b). The existing
-`output/supplementary_fig.19.pdf` basename, four task facets, eight-model colors
+`output/supplementary_fig.20.pdf` basename, four task facets, eight-model colors
 and order, 0-1 axis, and 14 x 8 inch size are preserved. Panel b is written to
-`output/supplementary_fig.19b.pdf`. Display spellings use `o3` and
+`output/supplementary_fig.20b.pdf`. Display spellings use `o3` and
 `Claude-Opus-4.1`.
 
 ## Reproduce the figure
@@ -14,7 +14,7 @@ Prepare the locked Python and R environments following the repository
 R library. Then run from the repository root:
 
 ```bash
-./reproduce.sh run --target supp-19 --timeout 600
+./reproduce.sh run --target supp-20 --timeout 600
 ```
 
 The safe runner reads the frozen files below and writes fresh PDFs to
@@ -63,7 +63,7 @@ revision, run:
 ```bash
 python -m scripts.freeze_seedbench_metrics \
   --source /path/to/reviewed-source.xlsx \
-  --output-dir "Supplementary Fig. 19"
+  --output-dir "Supplementary Fig. 20"
 ```
 
 The freezer validates the current source schema, task counts, identifiers,
@@ -74,6 +74,9 @@ Future source changes require both the workbook summary and frozen publication
 inputs to be reconciled before figure regeneration.
 
 ## AA-Omniscience frozen data dictionary
+
+The historical provenance refers to Supplementary Fig. 19b. The same
+frozen data now appear in Supplementary Fig. 20b in revision 31329C.
 
 `AA-Omniscience-for_plot.tsv` contains one row per evaluated model and the
 aggregate counts used to derive panel b. The hallucination rate is

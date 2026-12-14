@@ -48,16 +48,16 @@ Declared pending data is reported separately; explicitly selecting an unavailabl
 target fails. Evaluation availability does not mask figure failures.
 
 [Fig. 2's guide](<Fig. 2/README.md>) explains the left and right halves of panels
-g-h. [The ranking-data guide](<Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md>)
-covers Fig. 2d-f,g-h (left) and Supplementary Figs. 12-15.
-[The Supplementary Fig. 19 guide](<Supplementary Fig. 19/README.md>) covers
+g-h. [The ranking-data guide](<Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/README.md>)
+covers Fig. 2d-f,g-h (left) and Supplementary Figs. 13-16.
+[The Supplementary Fig. 20 guide](<Supplementary Fig. 20/README.md>) covers
 SeedBench task summaries (a) and AA-Omniscience hallucination rates (b).
 
 ### 2. Recompute public ranking statistics independently
 
 Use the public anonymous ranking table and gene categories to recompute
 statistics without private demographics or new model evaluations. Follow the
-[ranking recomputation guide](<Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md#recompute-public-ranking-statistics>)
+[ranking recomputation guide](<Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/README.md#recompute-public-ranking-statistics>)
 to create a 100-replicate preview. To inspect the options without computing:
 
 ```bash
@@ -88,7 +88,7 @@ This diagnostic **returns exit code 1 by design**. The `eval-expert`,
 probe cannot verify, even if the files exist. Do not use these probes as a
 pass/fail check for public reproduction or service health. Neither `run` nor
 `validate` invokes an evaluator. A controlled ranking update requires the
-[private metadata and lineage checks](<Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md#author-only-publication-refresh>).
+[private metadata and lineage checks](<Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/README.md#author-only-publication-refresh>).
 
 ## Reference environment
 
@@ -170,28 +170,28 @@ Legend: ✓ = input present · ⚠ = input missing · *inline* = data in the sou
 | Figure | File | Kernel | Input data | Status | Emits (into output/ when PHYTOMNI_SAVE=1) |
 |---|---|---|---|---|---|
 | Fig. 2a-c,g-h (right) | `Fig. 2/fig. 2.ipynb` | `python3` | `PhytoBench-Knowledge-for_plot.tsv` ✓, … (6 files) | `run` | `fig.2a.phytobench-knowledge.bar.pdf` / `fig.2a.phytobench-knowledge.bar.png` / `fig.2b.phytobench-data.bar.pdf` / … (10 files) |
-| Fig. 2d-f,g-h (left) | `Supplementary Fig. 12-15/supplementary_fig. 12-15.ipynb` | `python3` | `rank_distribution.tsv` ✓, … (13 files) | `run` | `fig.2d.phytobench-gene.percent.bar.pdf` / `fig.2d.phytobench-gene.percent.bar.png` / `fig.2e.phytobench-gene.prob.heatmap.pdf` / … (10 files) |
+| Fig. 2d-f,g-h (left) | `Supplementary Fig. 13-16/supplementary_fig. 13-16.ipynb` | `python3` | `rank_distribution.tsv` ✓, … (13 files) | `run` | `fig.2d.phytobench-gene.percent.bar.pdf` / `fig.2d.phytobench-gene.percent.bar.png` / `fig.2e.phytobench-gene.prob.heatmap.pdf` / … (10 files) |
 | Fig. 3 | `Fig. 3/fig. 3.ipynb` | `python3` | `PhytoBench-Paper-for_plot.xlsx` ✓ | `run` | `fig.3d.phytobench-paper.line.pdf` / `fig.3d.phytobench-paper.line.png` / `fig.3e.phytobench-paper.heatmap.pdf` / `fig.3e.phytobench-paper.heatmap.png` |
 | Ext. Data 5a | `Extended Data Fig. 5/extended_data_fig. 5ab.ipynb` | `ir` (R) | `Phytomni-PaperYear-for_plot.csv` ✓ | `run` | `extended_data_fig.5a.pdf` |
 | Ext. Data 5b | `Extended Data Fig. 5/extended_data_fig. 5ab.ipynb` | `ir` (R) | `Phytomni-PaperYear-for_plot.csv` ✓ | `run` | `extended_data_fig.5b.pdf` |
 | Ext. Data 5c | `Extended Data Fig. 5/extended_data_fig. 5c.R` | Rscript | `Phytomni-Multiomics-for_plot.txt` ✓ | `run` | `extended_data_fig.5c.png` |
 | Ext. Data 5d | `Extended Data Fig. 5/extended_data_fig. 5d.ipynb` | `python3` | *inline* | `run` | `extended_data_fig.5d.pdf` |
-| Ext. Data 6a | `Extended Data Fig. 6-7/extended_data_fig. 6ab-7ab.ipynb` | `ir` (R) | *inline* | `run` | `extended_data_fig.6a.pdf` |
-| Ext. Data 6b | `Extended Data Fig. 6-7/extended_data_fig. 6ab-7ab.ipynb` | `ir` (R) | *inline* | `run` | `extended_data_fig.6b.pdf` |
-| Ext. Data 6d,e | `Extended Data Fig. 6-7/extended_data_fig. 6de-7de.ipynb` | `python3` | *inline* | `run` | `extended_data_fig.6d.pdf` / `extended_data_fig.6e.pdf` |
-| Ext. Data 7a | `Extended Data Fig. 6-7/extended_data_fig. 6ab-7ab.ipynb` | `ir` (R) | *inline* | `run` | `extended_data_fig.7a.pdf` |
-| Ext. Data 7b | `Extended Data Fig. 6-7/extended_data_fig. 6ab-7ab.ipynb` | `ir` (R) | *inline* | `run` | `extended_data_fig.7b.pdf` |
-| Ext. Data 7d,e | `Extended Data Fig. 6-7/extended_data_fig. 6de-7de.ipynb` | `python3` | *inline* | `run` | `extended_data_fig.7d.pdf` / `extended_data_fig.7e.pdf` |
-| Ext. Data 7c | `Extended Data Fig. 6-7/extended_data_fig. 7c.ipynb` | `python3` | *inline* | `run` | `extended_data_fig.7c.pdf` |
+| Ext. Data 6a | `Extended Data Fig. 6 and Supplementary Fig. 8/extended_data_fig. 6ab-s8ab.ipynb` | `ir` (R) | *inline* | `run` | `extended_data_fig.6a.pdf` |
+| Ext. Data 6b | `Extended Data Fig. 6 and Supplementary Fig. 8/extended_data_fig. 6ab-s8ab.ipynb` | `ir` (R) | *inline* | `run` | `extended_data_fig.6b.pdf` |
+| Ext. Data 6d,e | `Extended Data Fig. 6 and Supplementary Fig. 8/extended_data_fig. 6de-s8de.ipynb` | `python3` | *inline* | `run` | `extended_data_fig.6d.pdf` / `extended_data_fig.6e.pdf` |
+| Supp. 8a | `Extended Data Fig. 6 and Supplementary Fig. 8/extended_data_fig. 6ab-s8ab.ipynb` | `ir` (R) | *inline* | `run` | `supplementary_fig.8a.pdf` |
+| Supp. 8b | `Extended Data Fig. 6 and Supplementary Fig. 8/extended_data_fig. 6ab-s8ab.ipynb` | `ir` (R) | *inline* | `run` | `supplementary_fig.8b.pdf` |
+| Supp. 8d,e | `Extended Data Fig. 6 and Supplementary Fig. 8/extended_data_fig. 6de-s8de.ipynb` | `python3` | *inline* | `run` | `supplementary_fig.8d.pdf` / `supplementary_fig.8e.pdf` |
+| Supp. 8c | `Extended Data Fig. 6 and Supplementary Fig. 8/supplementary_fig. 8c.ipynb` | `python3` | *inline* | `run` | `supplementary_fig.8c.pdf` |
 | Supp. 1 | `Supplementary Fig. 1/supplementary_fig. 1.ipynb` | `python3` | `Phyto-Chatbot-Pretrain.loss.json` ✓, … (4 files) | `run` | `supplementary_fig.1a.chatbot_pretrain_loss.line.pdf` / `supplementary_fig.1a.chatbot_pretrain_loss.line.png` / `supplementary_fig.1b.reasoner_pretrain_loss.line.pdf` / … (8 files) |
 | Supp. 6 | `Supplementary Fig. 6/supplementary_fig. 6.ipynb` | `ir` (R) | *inline* | `run` | `supplementary_fig.6a.pdf` / `supplementary_fig.6b.pdf` |
 | Supp. 7 | `Supplementary Fig. 7/supplementary_fig. 7.py` | `python3` (script) | `PhytoBench-Data-for_plot.xlsx` ✓ | `run` | `model_accuracy_by_species.pdf` |
-| Supp. 12-15 | `Supplementary Fig. 12-15/supplementary_fig. 12-15.ipynb` | `python3` | `rank_distribution.tsv` ✓, … (13 files) | `run` | `supplementary_fig.12.phytobench-gene.well_studied.percent.bar.pdf` / `supplementary_fig.12.phytobench-gene.well_studied.percent.bar.png` / `supplementary_fig.12.phytobench-gene.well_studied.rice.percent.bar.pdf` / … (104 files) |
-| Supp. 16 | `Supplementary Fig. 16/supplementary_fig. 16.ipynb` | `python3` | *inline* | `run` | `supplementary_fig.16a.model.paperbench-mp.line.pdf` / `supplementary_fig.16a.model.paperbench-mp.line.png` / `supplementary_fig.16b.model.paperbench-as.line.pdf` / … (10 files) |
-| Supp. 19 | `Supplementary Fig. 19/supplementary_fig. 19.ipynb` | `ir` (R) | `SeedBench-for_plot.tsv` ✓, … (4 files) | `run` | `supplementary_fig.19.pdf` / `supplementary_fig.19b.pdf` |
-| Supp. 20 | `Supplementary Fig. 20/supplementary_fig. 20.ipynb` | `python3` | *inline* | `run` | `supplementary_fig.20.pdf` |
+| Supp. 13-16 | `Supplementary Fig. 13-16/supplementary_fig. 13-16.ipynb` | `python3` | `rank_distribution.tsv` ✓, … (13 files) | `run` | `supplementary_fig.13.phytobench-gene.well_studied.percent.bar.pdf` / `supplementary_fig.13.phytobench-gene.well_studied.percent.bar.png` / `supplementary_fig.13.phytobench-gene.well_studied.rice.percent.bar.pdf` / … (104 files) |
+| Supp. 17 | `Supplementary Fig. 17/supplementary_fig. 17.ipynb` | `python3` | *inline* | `run` | `supplementary_fig.17a.model.paperbench-mp.line.pdf` / `supplementary_fig.17a.model.paperbench-mp.line.png` / `supplementary_fig.17b.model.paperbench-as.line.pdf` / … (10 files) |
+| Supp. 20 | `Supplementary Fig. 20/supplementary_fig. 20.ipynb` | `ir` (R) | `SeedBench-for_plot.tsv` ✓, … (4 files) | `run` | `supplementary_fig.20.pdf` / `supplementary_fig.20b.pdf` |
 | Supp. 21 | `Supplementary Fig. 21/supplementary_fig. 21.ipynb` | `python3` | *inline* | `run` | `supplementary_fig.21.pdf` |
-| Supp. 26 | `Supplementary Fig. 26/supplementary_fig. 26.ipynb` | `python3` | *inline* | `run` | `supplementary_fig.26.phytobench-review.polar.pdf` / `supplementary_fig.26.phytobench-review.polar.png` |
+| Supp. 22 | `Supplementary Fig. 22/supplementary_fig. 22.ipynb` | `python3` | *inline* | `run` | `supplementary_fig.22.pdf` |
+| Supp. 27 | `Supplementary Fig. 27/supplementary_fig. 27.ipynb` | `python3` | *inline* | `run` | `supplementary_fig.27.phytobench-review.polar.pdf` / `supplementary_fig.27.phytobench-review.polar.png` |
 <!-- END:REPRODUCE_MATRIX -->
 
 ## Run evidence and verification
@@ -211,7 +211,7 @@ Existing output files are not proof of a successful run. Validation decodes fres
 images/PDFs; visual inspection and scientific comparisons remain separate checks.
 Each declared PDF represents one page. Before hashing and publishing, the
 runner removes a known white Chromium overflow page from Fig. 2b and
-Supplementary Fig. 16a–e only. Unexpected extra pages fail validation.
+Supplementary Fig. 17a–e only. Unexpected extra pages fail validation.
 Standalone exports do not include this runner check.
 If publication encounters a user edit, it reports a conflict and retains evidence
 instead of overwriting the edit during rollback. Publication is not a global
@@ -255,10 +255,12 @@ full bootstrap convergence, or an externally published release.
 
 ## Scope and author-owned reconciliation
 
-The matrix covers currently supplied plotting sources, not every manuscript panel.
+The matrix uses the 31329C article and supplementary figure numbers. It covers
+currently supplied plotting sources, not every manuscript panel.
 Ext. Data 5a/b share the year CSV and inline disciplinary counts; either selection
-requires the CSV because the source executes as a whole. Ext. Data 6a/b and 7a/b
-share the current benchmark/radar source; 6d/e and 7d/e share the AnalystAgent source.
+requires the CSV because the source executes as a whole. Ext. Data 6a/b and
+Supp. 8a/b share the benchmark/radar source; Ext. Data 6d/e and Supp. 8d/e
+share the AnalystAgent source. Supp. 8c is a separate ablation.
 
 Ext. Data 6c has no current plotting source. Some supplied AnalystAgent inline
 totals differ from the manuscript's rounded overview. Ext. Data 5d category counts
@@ -271,7 +273,7 @@ Phyto-Chatbot identification accuracy (0.720). Only the Supplementary Data 5
 Trace BLEU-4 discrepancy remains unresolved. The [Fig. 2 guide](<Fig. 2/README.md#core-benchmark-inputs-and-author-only-refresh>)
 records both the source value and the retained manuscript value (0.084). See the
 [Fig. 2 data dictionary](<Fig. 2/DATA_DICTIONARY.md>) and
-[ranking data dictionary](<Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/DATA_DICTIONARY.md>)
+[ranking data dictionary](<Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/DATA_DICTIONARY.md>)
 for units, denominators, scope, missingness and intervals.
 
 Legacy four-model ranking tables remain historical evidence, not active plotting

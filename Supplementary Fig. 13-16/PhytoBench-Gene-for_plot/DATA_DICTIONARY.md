@@ -111,10 +111,10 @@ out. Individual demographics and identity crosswalks are not public inputs.
 
 ## Navigation and provenance
 
-Rank distribution feeds Fig. 2d and Supplementary Fig. 12; pairwise probabilities
-feed Fig. 2e and Supplementary Fig. 14; scores feed Fig. 2f, Fig. 2g-h (left), and
-Supplementary Fig. 15. Panel composition, kappa, mean W, and top-1 consensus form
-the four Supplementary Fig. 13 panels. It displays eight non-model kappa scopes;
+Rank distribution feeds Fig. 2d and Supplementary Fig. 13; pairwise probabilities
+feed Fig. 2e and Supplementary Fig. 15; scores feed Fig. 2f, Fig. 2g-h (left), and
+Supplementary Fig. 16. Panel composition, kappa, mean W, and top-1 consensus form
+the four Supplementary Fig. 14 panels. It displays eight non-model kappa scopes;
 all 58 locked estimates remain available. Consult
 [`reproduce.manifest.yaml`](../../reproduce.manifest.yaml) for executable targets
 and artifact ownership, and [the input guide](README.md) for commands.

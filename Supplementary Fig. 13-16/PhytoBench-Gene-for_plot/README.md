@@ -11,19 +11,19 @@ Prepare and activate the [reference Python environment](../../README.md#referenc
 before running any of the commands in this guide.
 
 ```bash
-./reproduce.sh run --target fig-2def --target supp-12-15
+./reproduce.sh run --target fig-2def --target supp-13-16
 ```
 
 The runner renders the tracked aggregate inputs through isolated notebook
 execution and validates fresh outputs before publication. It does not recompute
 bootstrap statistics or contact a model. Panel files go to
-`Supplementary Fig. 12-15/output/`; the separate Fig. 2a-c and Fig. 2g-h (right)
+`Supplementary Fig. 13-16/output/`; the separate Fig. 2a-c and Fig. 2g-h (right)
 panels are covered by the [Fig. 2 guide](<../../Fig. 2/README.md>).
 
 ## Frozen publication ownership
 
 `frozen/` is the authoritative schema-2 figure-input snapshot for Fig. 2d-f,
-Fig. 2g-h (left), and Supplementary Fig. 12-15. The plotting notebook reads
+Fig. 2g-h (left), and Supplementary Fig. 13-16. The plotting notebook reads
 exactly these 13 files:
 
 - Point estimates: `rank_distribution.tsv`, `pl_scores.tsv`, and
@@ -51,7 +51,7 @@ In `fleiss_kappa.tsv`, each item is a gene×model pair, R1–R5 are the rating
 categories, and three experts rate every item. The table preserves 58 locked
 scopes: 1 primary overall scope, 12 locked secondary scopes (five species, two
 study-status groups, and five models), and 45 locked exploratory interaction
-scopes. Supplementary Fig. 13 plots the overall, five-species, and two-study-
+scopes. Supplementary Fig. 14 plots the overall, five-species, and two-study-
 status scopes; model-specific and exploratory estimates remain in the full
 auditable table. Per-gene Kendall W and top-1 consensus provide complementary
 ordinal summaries.
@@ -88,10 +88,10 @@ mkdir -p local_exports/ranking-recomputation &&
 preview_dir=$(mktemp -d local_exports/ranking-recomputation/preview-XXXXXXXX) &&
 python -m scripts.recompute_deepgenome_rankings \
   --score-tsv "DeepGenomeAgent Evaluation/supplementary/Supplementary_Data_Expert_Rankings.tsv" \
-  --gene-categories "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/gene_categories.tsv" \
+  --gene-categories "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/gene_categories.tsv" \
   --seed 20260714 --bootstrap-replicates 100 --max-failed-fits 10 \
   --output-dir "$preview_dir" \
-  --reference-dir "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen"
+  --reference-dir "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen"
 ```
 
 All six non-reference arguments are required; `--reference-dir` is optional.
@@ -149,12 +149,12 @@ Only after authorizing a production refresh, run:
 python -m scripts.freeze_deepgenome_rankings \
   --score-tsv "DeepGenomeAgent Evaluation/supplementary/Supplementary_Data_Expert_Rankings.tsv" \
   --expert-column AnonymousExpertID \
-  --gene-categories "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/gene_categories.tsv" \
+  --gene-categories "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/gene_categories.tsv" \
   --expert-metadata /absolute/path/to/expert_metadata.xlsx \
   --private-lineage-score /absolute/path/to/private/score.tsv \
   --panel-category-map "DeepGenomeAgent Evaluation/supplementary/expert_panel_category_map.tsv" \
   --bootstrap-replicates 10000 --seed 20260714 --max-failed-fits 10 \
-  --output-dir "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen"
+  --output-dir "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen"
 ```
 
 This private publication workflow is not available from a public clone and

@@ -89,8 +89,8 @@ def test_root_guide_covers_inspection_complete_fig2_and_all_figures():
 
 @pytest.mark.parametrize(("directory", "targets"), [
     ("Fig. 2", {"fig-2", "fig-2def"}),
-    ("Supplementary Fig. 12-15/PhytoBench-Gene-for_plot", {"fig-2def", "supp-12-15"}),
-    ("Supplementary Fig. 19", {"supp-19"}),
+    ("Supplementary Fig. 13-16/PhytoBench-Gene-for_plot", {"fig-2def", "supp-13-16"}),
+    ("Supplementary Fig. 20", {"supp-20"}),
 ])
 def test_figure_guides_link_setup_and_select_their_own_targets(directory, targets):
     guide = ROOT / directory / "README.md"
@@ -105,7 +105,7 @@ def test_figure_guides_link_setup_and_select_their_own_targets(directory, target
 
 def test_ranking_dictionary_tracks_exact_serialized_fields_and_keys():
     document = (
-        ROOT / "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/DATA_DICTIONARY.md"
+        ROOT / "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/DATA_DICTIONARY.md"
     ).read_text()
     for name, columns in OUTPUT_SCHEMAS.items():
         section = document.split(f"### `{name}.tsv`\n", 1)[1].split("\n### ", 1)[0]
@@ -130,7 +130,7 @@ def test_fig2_dictionary_names_every_public_metric_field():
 
 
 def test_pairwise_dictionary_describes_blank_self_comparisons():
-    root = ROOT / "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot"
+    root = ROOT / "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot"
     document = (root / "DATA_DICTIONARY.md").read_text()
     point = pd.read_csv(root / "frozen/pl_pairwise.tsv", sep="\t")
     self_rows = point.loc[point["RowModel"] == point["ColumnModel"], "Probability"]

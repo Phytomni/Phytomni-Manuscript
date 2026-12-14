@@ -30,34 +30,34 @@ targets:
     label: Fig. 2d-f,g-h (left)
     phase: figure
     kind: notebook
-    path: "Supplementary Fig. 12-15/supplementary_fig. 12-15.ipynb"
+    path: "Supplementary Fig. 13-16/supplementary_fig. 13-16.ipynb"
     kernel: py
     status: run
     requires_data:
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/rank_distribution.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/pl_scores.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/pl_pairwise.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/pl_scores_ci.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/rank_distribution_ci.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/pl_pairwise_ci.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/fleiss_kappa.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/kendall_by_gene.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/ordinal_agreement_summary.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/top1_consensus.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/expert_panel_summary.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/assignment_summary.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/provenance.json"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/rank_distribution.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/pl_scores.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/pl_pairwise.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/pl_scores_ci.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/rank_distribution_ci.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/pl_pairwise_ci.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/fleiss_kappa.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/kendall_by_gene.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/ordinal_agreement_summary.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/top1_consensus.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/expert_panel_summary.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/assignment_summary.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/provenance.json"
     expected_artifacts:
-      - "Supplementary Fig. 12-15/output/fig.2d.phytobench-gene.percent.bar.pdf"
-      - "Supplementary Fig. 12-15/output/fig.2d.phytobench-gene.percent.bar.png"
-      - "Supplementary Fig. 12-15/output/fig.2e.phytobench-gene.prob.heatmap.pdf"
-      - "Supplementary Fig. 12-15/output/fig.2e.phytobench-gene.prob.heatmap.png"
-      - "Supplementary Fig. 12-15/output/fig.2f.phytobench-gene.score.bar.pdf"
-      - "Supplementary Fig. 12-15/output/fig.2f.phytobench-gene.score.bar.png"
-      - "Supplementary Fig. 12-15/output/fig.2g.phytobench-gene.well_studied.score.bar.pdf"
-      - "Supplementary Fig. 12-15/output/fig.2g.phytobench-gene.well_studied.score.bar.png"
-      - "Supplementary Fig. 12-15/output/fig.2h.phytobench-gene.uncharacterized.score.bar.pdf"
-      - "Supplementary Fig. 12-15/output/fig.2h.phytobench-gene.uncharacterized.score.bar.png"
+      - "Supplementary Fig. 13-16/output/fig.2d.phytobench-gene.percent.bar.pdf"
+      - "Supplementary Fig. 13-16/output/fig.2d.phytobench-gene.percent.bar.png"
+      - "Supplementary Fig. 13-16/output/fig.2e.phytobench-gene.prob.heatmap.pdf"
+      - "Supplementary Fig. 13-16/output/fig.2e.phytobench-gene.prob.heatmap.png"
+      - "Supplementary Fig. 13-16/output/fig.2f.phytobench-gene.score.bar.pdf"
+      - "Supplementary Fig. 13-16/output/fig.2f.phytobench-gene.score.bar.png"
+      - "Supplementary Fig. 13-16/output/fig.2g.phytobench-gene.well_studied.score.bar.pdf"
+      - "Supplementary Fig. 13-16/output/fig.2g.phytobench-gene.well_studied.score.bar.png"
+      - "Supplementary Fig. 13-16/output/fig.2h.phytobench-gene.uncharacterized.score.bar.pdf"
+      - "Supplementary Fig. 13-16/output/fig.2h.phytobench-gene.uncharacterized.score.bar.png"
 
   - id: fig-3
     label: Fig. 3
@@ -131,85 +131,85 @@ targets:
     label: Ext. Data 6a
     phase: figure
     kind: notebook
-    path: "Extended Data Fig. 6-7/extended_data_fig. 6ab-7ab.ipynb"
+    path: "Extended Data Fig. 6 and Supplementary Fig. 8/extended_data_fig. 6ab-s8ab.ipynb"
     kernel: ir
     status: run
     requires_toolchain:
       - ir
       - ggradar
     expected_artifacts:
-      - "Extended Data Fig. 6-7/output/extended_data_fig.6a.pdf"
+      - "Extended Data Fig. 6 and Supplementary Fig. 8/output/extended_data_fig.6a.pdf"
 
   - id: ext-data-6b
     label: Ext. Data 6b
     phase: figure
     kind: notebook
-    path: "Extended Data Fig. 6-7/extended_data_fig. 6ab-7ab.ipynb"
+    path: "Extended Data Fig. 6 and Supplementary Fig. 8/extended_data_fig. 6ab-s8ab.ipynb"
     kernel: ir
     status: run
     requires_toolchain:
       - ir
       - ggradar
     expected_artifacts:
-      - "Extended Data Fig. 6-7/output/extended_data_fig.6b.pdf"
+      - "Extended Data Fig. 6 and Supplementary Fig. 8/output/extended_data_fig.6b.pdf"
 
   - id: ext-data-6de
     label: Ext. Data 6d,e
     phase: figure
     kind: notebook
-    path: "Extended Data Fig. 6-7/extended_data_fig. 6de-7de.ipynb"
+    path: "Extended Data Fig. 6 and Supplementary Fig. 8/extended_data_fig. 6de-s8de.ipynb"
     kernel: py
     status: run
     expected_artifacts:
-      - "Extended Data Fig. 6-7/output/extended_data_fig.6d.pdf"
-      - "Extended Data Fig. 6-7/output/extended_data_fig.6e.pdf"
+      - "Extended Data Fig. 6 and Supplementary Fig. 8/output/extended_data_fig.6d.pdf"
+      - "Extended Data Fig. 6 and Supplementary Fig. 8/output/extended_data_fig.6e.pdf"
 
-  - id: ext-data-7a
-    label: Ext. Data 7a
+  - id: supp-8a
+    label: Supp. 8a
     phase: figure
     kind: notebook
-    path: "Extended Data Fig. 6-7/extended_data_fig. 6ab-7ab.ipynb"
+    path: "Extended Data Fig. 6 and Supplementary Fig. 8/extended_data_fig. 6ab-s8ab.ipynb"
     kernel: ir
     status: run
     requires_toolchain:
       - ir
       - ggradar
     expected_artifacts:
-      - "Extended Data Fig. 6-7/output/extended_data_fig.7a.pdf"
+      - "Extended Data Fig. 6 and Supplementary Fig. 8/output/supplementary_fig.8a.pdf"
 
-  - id: ext-data-7b
-    label: Ext. Data 7b
+  - id: supp-8b
+    label: Supp. 8b
     phase: figure
     kind: notebook
-    path: "Extended Data Fig. 6-7/extended_data_fig. 6ab-7ab.ipynb"
+    path: "Extended Data Fig. 6 and Supplementary Fig. 8/extended_data_fig. 6ab-s8ab.ipynb"
     kernel: ir
     status: run
     requires_toolchain:
       - ir
       - ggradar
     expected_artifacts:
-      - "Extended Data Fig. 6-7/output/extended_data_fig.7b.pdf"
+      - "Extended Data Fig. 6 and Supplementary Fig. 8/output/supplementary_fig.8b.pdf"
 
-  - id: ext-data-7de
-    label: Ext. Data 7d,e
+  - id: supp-8de
+    label: Supp. 8d,e
     phase: figure
     kind: notebook
-    path: "Extended Data Fig. 6-7/extended_data_fig. 6de-7de.ipynb"
+    path: "Extended Data Fig. 6 and Supplementary Fig. 8/extended_data_fig. 6de-s8de.ipynb"
     kernel: py
     status: run
     expected_artifacts:
-      - "Extended Data Fig. 6-7/output/extended_data_fig.7d.pdf"
-      - "Extended Data Fig. 6-7/output/extended_data_fig.7e.pdf"
+      - "Extended Data Fig. 6 and Supplementary Fig. 8/output/supplementary_fig.8d.pdf"
+      - "Extended Data Fig. 6 and Supplementary Fig. 8/output/supplementary_fig.8e.pdf"
 
-  - id: ext-data-7c
-    label: Ext. Data 7c
+  - id: supp-8c
+    label: Supp. 8c
     phase: figure
     kind: notebook
-    path: "Extended Data Fig. 6-7/extended_data_fig. 7c.ipynb"
+    path: "Extended Data Fig. 6 and Supplementary Fig. 8/supplementary_fig. 8c.ipynb"
     kernel: py
     status: run
     expected_artifacts:
-      - "Extended Data Fig. 6-7/output/extended_data_fig.7c.pdf"
+      - "Extended Data Fig. 6 and Supplementary Fig. 8/output/supplementary_fig.8c.pdf"
 
   - id: supp-1
     label: Supp. 1
@@ -258,178 +258,168 @@ targets:
     expected_artifacts:
       - "Supplementary Fig. 7/output/model_accuracy_by_species.pdf"
 
-  - id: supp-12-15
-    label: Supp. 12-15
+  - id: supp-13-16
+    label: Supp. 13-16
     phase: figure
     kind: notebook
-    path: "Supplementary Fig. 12-15/supplementary_fig. 12-15.ipynb"
+    path: "Supplementary Fig. 13-16/supplementary_fig. 13-16.ipynb"
     kernel: py
     status: run
     requires_data:
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/rank_distribution.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/pl_scores.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/pl_pairwise.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/pl_scores_ci.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/rank_distribution_ci.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/pl_pairwise_ci.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/fleiss_kappa.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/kendall_by_gene.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/ordinal_agreement_summary.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/top1_consensus.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/expert_panel_summary.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/assignment_summary.tsv"
-      - "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/provenance.json"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/rank_distribution.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/pl_scores.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/pl_pairwise.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/pl_scores_ci.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/rank_distribution_ci.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/pl_pairwise_ci.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/fleiss_kappa.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/kendall_by_gene.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/ordinal_agreement_summary.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/top1_consensus.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/expert_panel_summary.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/assignment_summary.tsv"
+      - "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/provenance.json"
     expected_artifacts:
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.well_studied.percent.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.well_studied.percent.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.well_studied.rice.percent.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.well_studied.rice.percent.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.well_studied.maize.percent.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.well_studied.maize.percent.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.well_studied.wheat.percent.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.well_studied.wheat.percent.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.well_studied.soybean.percent.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.well_studied.soybean.percent.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.well_studied.arabidopsis.percent.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.well_studied.arabidopsis.percent.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.uncharacterized.percent.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.uncharacterized.percent.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.uncharacterized.rice.percent.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.uncharacterized.rice.percent.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.uncharacterized.maize.percent.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.uncharacterized.maize.percent.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.uncharacterized.wheat.percent.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.uncharacterized.wheat.percent.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.uncharacterized.soybean.percent.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.uncharacterized.soybean.percent.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.uncharacterized.arabidopsis.percent.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.uncharacterized.arabidopsis.percent.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.rice.percent.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.rice.percent.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.maize.percent.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.maize.percent.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.wheat.percent.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.wheat.percent.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.soybean.percent.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.soybean.percent.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.arabidopsis.percent.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.12.phytobench-gene.arabidopsis.percent.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.13.expert-panel-and-agreement.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.13.expert-panel-and-agreement.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.well_studied.prob.heatmap.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.well_studied.prob.heatmap.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.well_studied.rice.prob.heatmap.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.well_studied.rice.prob.heatmap.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.well_studied.maize.prob.heatmap.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.well_studied.maize.prob.heatmap.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.well_studied.wheat.prob.heatmap.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.well_studied.wheat.prob.heatmap.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.well_studied.soybean.prob.heatmap.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.well_studied.soybean.prob.heatmap.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.well_studied.arabidopsis.prob.heatmap.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.well_studied.arabidopsis.prob.heatmap.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.uncharacterized.prob.heatmap.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.uncharacterized.prob.heatmap.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.uncharacterized.rice.prob.heatmap.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.uncharacterized.rice.prob.heatmap.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.uncharacterized.maize.prob.heatmap.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.uncharacterized.maize.prob.heatmap.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.uncharacterized.wheat.prob.heatmap.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.uncharacterized.wheat.prob.heatmap.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.uncharacterized.soybean.prob.heatmap.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.uncharacterized.soybean.prob.heatmap.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.uncharacterized.arabidopsis.prob.heatmap.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.uncharacterized.arabidopsis.prob.heatmap.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.rice.prob.heatmap.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.rice.prob.heatmap.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.maize.prob.heatmap.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.maize.prob.heatmap.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.wheat.prob.heatmap.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.wheat.prob.heatmap.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.soybean.prob.heatmap.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.soybean.prob.heatmap.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.arabidopsis.prob.heatmap.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.14.phytobench-gene.arabidopsis.prob.heatmap.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.well_studied.score.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.well_studied.score.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.well_studied.rice.score.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.well_studied.rice.score.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.well_studied.maize.score.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.well_studied.maize.score.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.well_studied.wheat.score.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.well_studied.wheat.score.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.well_studied.soybean.score.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.well_studied.soybean.score.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.well_studied.arabidopsis.score.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.well_studied.arabidopsis.score.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.uncharacterized.score.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.uncharacterized.score.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.uncharacterized.rice.score.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.uncharacterized.rice.score.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.uncharacterized.maize.score.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.uncharacterized.maize.score.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.uncharacterized.wheat.score.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.uncharacterized.wheat.score.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.uncharacterized.soybean.score.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.uncharacterized.soybean.score.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.uncharacterized.arabidopsis.score.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.uncharacterized.arabidopsis.score.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.rice.score.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.rice.score.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.maize.score.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.maize.score.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.wheat.score.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.wheat.score.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.soybean.score.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.soybean.score.bar.png"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.arabidopsis.score.bar.pdf"
-      - "Supplementary Fig. 12-15/output/supplementary_fig.15.phytobench-gene.arabidopsis.score.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.well_studied.percent.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.well_studied.percent.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.well_studied.rice.percent.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.well_studied.rice.percent.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.well_studied.maize.percent.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.well_studied.maize.percent.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.well_studied.wheat.percent.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.well_studied.wheat.percent.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.well_studied.soybean.percent.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.well_studied.soybean.percent.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.well_studied.arabidopsis.percent.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.well_studied.arabidopsis.percent.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.uncharacterized.percent.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.uncharacterized.percent.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.uncharacterized.rice.percent.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.uncharacterized.rice.percent.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.uncharacterized.maize.percent.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.uncharacterized.maize.percent.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.uncharacterized.wheat.percent.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.uncharacterized.wheat.percent.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.uncharacterized.soybean.percent.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.uncharacterized.soybean.percent.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.uncharacterized.arabidopsis.percent.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.uncharacterized.arabidopsis.percent.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.rice.percent.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.rice.percent.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.maize.percent.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.maize.percent.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.wheat.percent.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.wheat.percent.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.soybean.percent.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.soybean.percent.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.arabidopsis.percent.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.13.phytobench-gene.arabidopsis.percent.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.14.expert-panel-and-agreement.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.14.expert-panel-and-agreement.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.well_studied.prob.heatmap.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.well_studied.prob.heatmap.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.well_studied.rice.prob.heatmap.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.well_studied.rice.prob.heatmap.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.well_studied.maize.prob.heatmap.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.well_studied.maize.prob.heatmap.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.well_studied.wheat.prob.heatmap.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.well_studied.wheat.prob.heatmap.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.well_studied.soybean.prob.heatmap.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.well_studied.soybean.prob.heatmap.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.well_studied.arabidopsis.prob.heatmap.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.well_studied.arabidopsis.prob.heatmap.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.uncharacterized.prob.heatmap.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.uncharacterized.prob.heatmap.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.uncharacterized.rice.prob.heatmap.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.uncharacterized.rice.prob.heatmap.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.uncharacterized.maize.prob.heatmap.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.uncharacterized.maize.prob.heatmap.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.uncharacterized.wheat.prob.heatmap.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.uncharacterized.wheat.prob.heatmap.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.uncharacterized.soybean.prob.heatmap.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.uncharacterized.soybean.prob.heatmap.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.uncharacterized.arabidopsis.prob.heatmap.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.uncharacterized.arabidopsis.prob.heatmap.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.rice.prob.heatmap.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.rice.prob.heatmap.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.maize.prob.heatmap.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.maize.prob.heatmap.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.wheat.prob.heatmap.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.wheat.prob.heatmap.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.soybean.prob.heatmap.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.soybean.prob.heatmap.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.arabidopsis.prob.heatmap.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.15.phytobench-gene.arabidopsis.prob.heatmap.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.well_studied.score.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.well_studied.score.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.well_studied.rice.score.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.well_studied.rice.score.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.well_studied.maize.score.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.well_studied.maize.score.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.well_studied.wheat.score.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.well_studied.wheat.score.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.well_studied.soybean.score.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.well_studied.soybean.score.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.well_studied.arabidopsis.score.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.well_studied.arabidopsis.score.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.uncharacterized.score.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.uncharacterized.score.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.uncharacterized.rice.score.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.uncharacterized.rice.score.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.uncharacterized.maize.score.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.uncharacterized.maize.score.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.uncharacterized.wheat.score.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.uncharacterized.wheat.score.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.uncharacterized.soybean.score.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.uncharacterized.soybean.score.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.uncharacterized.arabidopsis.score.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.uncharacterized.arabidopsis.score.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.rice.score.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.rice.score.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.maize.score.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.maize.score.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.wheat.score.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.wheat.score.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.soybean.score.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.soybean.score.bar.png"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.arabidopsis.score.bar.pdf"
+      - "Supplementary Fig. 13-16/output/supplementary_fig.16.phytobench-gene.arabidopsis.score.bar.png"
 
-  - id: supp-16
-    label: Supp. 16
+  - id: supp-17
+    label: Supp. 17
     phase: figure
     kind: notebook
-    path: "Supplementary Fig. 16/supplementary_fig. 16.ipynb"
+    path: "Supplementary Fig. 17/supplementary_fig. 17.ipynb"
     kernel: py
     status: run
     expected_artifacts:
-      - "Supplementary Fig. 16/output/supplementary_fig.16a.model.paperbench-mp.line.pdf"
-      - "Supplementary Fig. 16/output/supplementary_fig.16a.model.paperbench-mp.line.png"
-      - "Supplementary Fig. 16/output/supplementary_fig.16b.model.paperbench-as.line.pdf"
-      - "Supplementary Fig. 16/output/supplementary_fig.16b.model.paperbench-as.line.png"
-      - "Supplementary Fig. 16/output/supplementary_fig.16c.model.paperbench-cr.line.pdf"
-      - "Supplementary Fig. 16/output/supplementary_fig.16c.model.paperbench-cr.line.png"
-      - "Supplementary Fig. 16/output/supplementary_fig.16d.model.paperbench-ng.line.pdf"
-      - "Supplementary Fig. 16/output/supplementary_fig.16d.model.paperbench-ng.line.png"
-      - "Supplementary Fig. 16/output/supplementary_fig.16e.model.paperbench-pc.line.pdf"
-      - "Supplementary Fig. 16/output/supplementary_fig.16e.model.paperbench-pc.line.png"
-
-  - id: supp-19
-    label: Supp. 19
-    phase: figure
-    kind: notebook
-    path: "Supplementary Fig. 19/supplementary_fig. 19.ipynb"
-    kernel: ir
-    requires_toolchain: [ir]
-    status: run
-    requires_data:
-      - "Supplementary Fig. 19/SeedBench-for_plot.tsv"
-      - "Supplementary Fig. 19/SeedBench-for_plot-provenance.json"
-      - "Supplementary Fig. 19/AA-Omniscience-for_plot.tsv"
-      - "Supplementary Fig. 19/AA-Omniscience-for_plot-provenance.json"
-    expected_artifacts:
-      - "Supplementary Fig. 19/output/supplementary_fig.19.pdf"
-      - "Supplementary Fig. 19/output/supplementary_fig.19b.pdf"
+      - "Supplementary Fig. 17/output/supplementary_fig.17a.model.paperbench-mp.line.pdf"
+      - "Supplementary Fig. 17/output/supplementary_fig.17a.model.paperbench-mp.line.png"
+      - "Supplementary Fig. 17/output/supplementary_fig.17b.model.paperbench-as.line.pdf"
+      - "Supplementary Fig. 17/output/supplementary_fig.17b.model.paperbench-as.line.png"
+      - "Supplementary Fig. 17/output/supplementary_fig.17c.model.paperbench-cr.line.pdf"
+      - "Supplementary Fig. 17/output/supplementary_fig.17c.model.paperbench-cr.line.png"
+      - "Supplementary Fig. 17/output/supplementary_fig.17d.model.paperbench-ng.line.pdf"
+      - "Supplementary Fig. 17/output/supplementary_fig.17d.model.paperbench-ng.line.png"
+      - "Supplementary Fig. 17/output/supplementary_fig.17e.model.paperbench-pc.line.pdf"
+      - "Supplementary Fig. 17/output/supplementary_fig.17e.model.paperbench-pc.line.png"
 
   - id: supp-20
     label: Supp. 20
     phase: figure
     kind: notebook
     path: "Supplementary Fig. 20/supplementary_fig. 20.ipynb"
-    kernel: py
+    kernel: ir
+    requires_toolchain: [ir]
     status: run
+    requires_data:
+      - "Supplementary Fig. 20/SeedBench-for_plot.tsv"
+      - "Supplementary Fig. 20/SeedBench-for_plot-provenance.json"
+      - "Supplementary Fig. 20/AA-Omniscience-for_plot.tsv"
+      - "Supplementary Fig. 20/AA-Omniscience-for_plot-provenance.json"
     expected_artifacts:
       - "Supplementary Fig. 20/output/supplementary_fig.20.pdf"
+      - "Supplementary Fig. 20/output/supplementary_fig.20b.pdf"
 
   - id: supp-21
     label: Supp. 21
@@ -441,16 +431,26 @@ targets:
     expected_artifacts:
       - "Supplementary Fig. 21/output/supplementary_fig.21.pdf"
 
-  - id: supp-26
-    label: Supp. 26
+  - id: supp-22
+    label: Supp. 22
     phase: figure
     kind: notebook
-    path: "Supplementary Fig. 26/supplementary_fig. 26.ipynb"
+    path: "Supplementary Fig. 22/supplementary_fig. 22.ipynb"
     kernel: py
     status: run
     expected_artifacts:
-      - "Supplementary Fig. 26/output/supplementary_fig.26.phytobench-review.polar.pdf"
-      - "Supplementary Fig. 26/output/supplementary_fig.26.phytobench-review.polar.png"
+      - "Supplementary Fig. 22/output/supplementary_fig.22.pdf"
+
+  - id: supp-27
+    label: Supp. 27
+    phase: figure
+    kind: notebook
+    path: "Supplementary Fig. 27/supplementary_fig. 27.ipynb"
+    kernel: py
+    status: run
+    expected_artifacts:
+      - "Supplementary Fig. 27/output/supplementary_fig.27.phytobench-review.polar.pdf"
+      - "Supplementary Fig. 27/output/supplementary_fig.27.phytobench-review.polar.png"
 
   - id: eval-analyst
     label: AnalystAgent Evaluation

@@ -16,9 +16,9 @@ from scripts.freeze_deepgenome_rankings import (
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FIGURE_DIR = ROOT / "Supplementary Fig. 12-15"
+FIGURE_DIR = ROOT / "Supplementary Fig. 13-16"
 DATA_DIR = FIGURE_DIR / "PhytoBench-Gene-for_plot" / "frozen"
-NOTEBOOK = FIGURE_DIR / "supplementary_fig. 12-15.ipynb"
+NOTEBOOK = FIGURE_DIR / "supplementary_fig. 13-16.ipynb"
 FIG2_DIR = ROOT / "Fig. 2"
 GENE_METRICS_DIR = FIG2_DIR / "PhytoBench-Gene-metrics-for_plot"
 FIG2_NOTEBOOK = FIG2_DIR / "fig. 2.ipynb"
@@ -789,10 +789,10 @@ def test_supplementary_notebook_encodes_ci_and_agreement_figures() -> None:
     assert "top1_consensus" in source
     assert "1.0 / 3.0" in source
     assert "No conflicts of interest were declared" in source
-    assert "supplementary_fig.12.phytobench-gene" in source
-    assert "supplementary_fig.13.expert-panel-and-agreement" in source
-    assert "supplementary_fig.14.phytobench-gene" in source
+    assert "supplementary_fig.13.phytobench-gene" in source
+    assert "supplementary_fig.14.expert-panel-and-agreement" in source
     assert "supplementary_fig.15.phytobench-gene" in source
+    assert "supplementary_fig.16.phytobench-gene" in source
     assert "supplementary_fig.7.phytobench-gene" not in source
     assert "supplementary_fig.8.phytobench-gene" not in source
     assert "supplementary_fig.9.phytobench-gene" not in source
@@ -991,7 +991,7 @@ def test_elo_figure_preserves_bars_and_adds_asymmetric_intervals(
     assert list(fig_2h.data[0].marker.color) == expected_colors
 
 
-def test_supplementary_figure_13_uses_manuscript_species_order(
+def test_supplementary_figure_14_uses_manuscript_species_order(
     monkeypatch,
 ) -> None:
     notebook = nbformat.read(NOTEBOOK, as_version=4)
@@ -1223,25 +1223,25 @@ def test_manifest_connects_fig2def_including_fig2g_and_fig2h() -> None:
 
     fig2def = targets["fig-2def"]
     assert fig2def["path"] == (
-        "Supplementary Fig. 12-15/supplementary_fig. 12-15.ipynb"
+        "Supplementary Fig. 13-16/supplementary_fig. 13-16.ipynb"
     )
     expected_frozen_inputs = {
-        "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen/"
+        "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/frozen/"
         f"{filename}"
         for filename in EXPECTED_RANKING_FROZEN_FILES
     }
     assert set(fig2def["requires_data"]) == expected_frozen_inputs
     assert fig2def["label"] == "Fig. 2d-f,g-h (left)"
     expected_main_pdfs = {
-        "Supplementary Fig. 12-15/output/"
+        "Supplementary Fig. 13-16/output/"
         "fig.2d.phytobench-gene.percent.bar.pdf",
-        "Supplementary Fig. 12-15/output/"
+        "Supplementary Fig. 13-16/output/"
         "fig.2e.phytobench-gene.prob.heatmap.pdf",
-        "Supplementary Fig. 12-15/output/"
+        "Supplementary Fig. 13-16/output/"
         "fig.2f.phytobench-gene.score.bar.pdf",
-        "Supplementary Fig. 12-15/output/"
+        "Supplementary Fig. 13-16/output/"
         "fig.2g.phytobench-gene.well_studied.score.bar.pdf",
-        "Supplementary Fig. 12-15/output/"
+        "Supplementary Fig. 13-16/output/"
         "fig.2h.phytobench-gene.uncharacterized.score.bar.pdf",
     }
 
@@ -1249,25 +1249,25 @@ def test_manifest_connects_fig2def_including_fig2g_and_fig2h() -> None:
         path.removesuffix(".pdf") + ".png" for path in expected_main_pdfs
     }
 
-    supplementary = targets["supp-12-15"]
+    supplementary = targets["supp-13-16"]
     assert set(supplementary["requires_data"]) == expected_frozen_inputs
     expected_supplementary_artifacts = {
-        "Supplementary Fig. 12-15/output/"
-        f"supplementary_fig.12.phytobench-gene.{scope}.percent.bar.pdf"
+        "Supplementary Fig. 13-16/output/"
+        f"supplementary_fig.13.phytobench-gene.{scope}.percent.bar.pdf"
         for scope in STRATIFIED_SCOPES
     }
     expected_supplementary_artifacts.add(
-        "Supplementary Fig. 12-15/output/"
-        "supplementary_fig.13.expert-panel-and-agreement.pdf"
+        "Supplementary Fig. 13-16/output/"
+        "supplementary_fig.14.expert-panel-and-agreement.pdf"
     )
     expected_supplementary_artifacts.update(
-        "Supplementary Fig. 12-15/output/"
-        f"supplementary_fig.14.phytobench-gene.{scope}.prob.heatmap.pdf"
+        "Supplementary Fig. 13-16/output/"
+        f"supplementary_fig.15.phytobench-gene.{scope}.prob.heatmap.pdf"
         for scope in STRATIFIED_SCOPES
     )
     expected_supplementary_artifacts.update(
-        "Supplementary Fig. 12-15/output/"
-        f"supplementary_fig.15.phytobench-gene.{scope}.score.bar.pdf"
+        "Supplementary Fig. 13-16/output/"
+        f"supplementary_fig.16.phytobench-gene.{scope}.score.bar.pdf"
         for scope in STRATIFIED_SCOPES
     )
     assert set(supplementary["expected_artifacts"]) == (

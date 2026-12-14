@@ -130,7 +130,7 @@ def _white_overflow(page) -> bool:
 def prepare_artifact(path: Path) -> dict[str, Any]:
     """Normalize known white overflow pages in the private run before hashing."""
     known = path.match("Fig. 2/output/fig.2b.phytobench-data.bar.pdf") or any(
-        path.match(f"Supplementary Fig. 16/output/supplementary_fig.16{panel}.model.paperbench-{task}.line.pdf")
+        path.match(f"Supplementary Fig. 17/output/supplementary_fig.17{panel}.model.paperbench-{task}.line.pdf")
         for panel, task in zip("abcde", ("mp", "as", "cr", "ng", "pc"), strict=True)
     )
     if known and path.is_file() and not path.is_symlink():

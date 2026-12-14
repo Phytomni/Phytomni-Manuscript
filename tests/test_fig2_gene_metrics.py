@@ -47,7 +47,7 @@ def test_cli_rejects_ranking_output_before_private_io(
 ) -> None:
     ranking_dir = (
         Path(__file__).resolve().parents[1]
-        / "Supplementary Fig. 12-15"
+        / "Supplementary Fig. 13-16"
         / "PhytoBench-Gene-for_plot"
         / "frozen"
     )

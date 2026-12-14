@@ -8,9 +8,9 @@ import nbformat
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FIGURE_DIR = ROOT / "Extended Data Fig. 6-7"
-KNOWLEDGE_NOTEBOOK = FIGURE_DIR / "extended_data_fig. 6ab-7ab.ipynb"
-ANALYST_NOTEBOOK = FIGURE_DIR / "extended_data_fig. 6de-7de.ipynb"
+FIGURE_DIR = ROOT / "Extended Data Fig. 6 and Supplementary Fig. 8"
+KNOWLEDGE_NOTEBOOK = FIGURE_DIR / "extended_data_fig. 6ab-s8ab.ipynb"
+ANALYST_NOTEBOOK = FIGURE_DIR / "extended_data_fig. 6de-s8de.ipynb"
 
 
 def notebook_source(path: Path) -> str:
@@ -91,8 +91,8 @@ def test_knowledge_selection_and_metric_validation_remain_explicit() -> None:
 def test_knowledge_notebook_saves_all_four_current_panels() -> None:
     source = notebook_source(KNOWLEDGE_NOTEBOOK)
     assert 'save_figs <- Sys.getenv("PHYTOMNI_SAVE") == "1"' in source
-    for panel in ("6a", "6b", "7a", "7b"):
-        assert f'if (save_figs) ggsave("output/extended_data_fig.{panel}.pdf"' in source
+    for panel in ("extended_data_fig.6a", "extended_data_fig.6b", "supplementary_fig.8a", "supplementary_fig.8b"):
+        assert f'if (save_figs) ggsave("output/{panel}.pdf"' in source
     assert "ir_r_env" not in KNOWLEDGE_NOTEBOOK.read_text()
 
 
@@ -132,7 +132,7 @@ def test_analyst_tables_preserve_every_score_and_accepted_scope() -> None:
 
 def test_analyst_notebook_saves_comparison_and_ablation_panels() -> None:
     source = notebook_source(ANALYST_NOTEBOOK)
-    for panel in ("6d", "6e", "7d", "7e"):
-        assert f'if SAVE_FIGS:\n    fig.savefig("output/extended_data_fig.{panel}.pdf")' in source
+    for panel in ("extended_data_fig.6d", "extended_data_fig.6e", "supplementary_fig.8d", "supplementary_fig.8e"):
+        assert f'if SAVE_FIGS:\n    fig.savefig("output/{panel}.pdf")' in source
     assert source.count("figsize=(8, 12), dpi=300") == 2
     assert source.count("figsize=(30, 10), dpi=300") == 2

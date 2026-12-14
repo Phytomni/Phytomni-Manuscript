@@ -1381,7 +1381,7 @@ def test_readme_public_recomputation_example_uses_the_actual_parser(
 ) -> None:
     from scripts import recompute_deepgenome_rankings as recompute_module
 
-    guide = (ROOT / "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md").read_text()
+    guide = (ROOT / "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/README.md").read_text()
     [(block, settings, arguments)] = module_examples(guide, "scripts.recompute_deepgenome_rankings")
     assert not settings
     observed = []
@@ -1417,7 +1417,7 @@ def test_readme_public_recomputation_example_uses_the_actual_parser(
 def test_readme_guides_preserve_public_private_and_figure_boundaries() -> None:
     evaluation = " ".join((EVAL_DIR / "README.md").read_text().split())
     figures = " ".join((ROOT / "Fig. 2/README.md").read_text().split())
-    ranking = " ".join((ROOT / "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md").read_text().split())
+    ranking = " ".join((ROOT / "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/README.md").read_text().split())
 
     assert "11 numerical and assignment" in ranking
     assert "Public recomputation cannot reconstruct individual demographics" in evaluation
@@ -1440,10 +1440,10 @@ def test_readme_guides_preserve_public_private_and_figure_boundaries() -> None:
     "AnalystAgent Evaluation/README.md",
     "DataAgent Evaluation/README.md",
     "Knowledge&ReviewAgent Evaluation/README.md",
-    "Supplementary Fig. 19/README.md",
+    "Supplementary Fig. 20/README.md",
     "DeepGenomeAgent Evaluation/README.md",
     "Fig. 2/README.md",
-    "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md",
+    "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/README.md",
 ])
 def test_readme_data_and_evaluation_links_resolve(relative_path: str) -> None:
     path = ROOT / relative_path

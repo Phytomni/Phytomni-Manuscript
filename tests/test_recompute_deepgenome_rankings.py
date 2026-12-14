@@ -13,7 +13,7 @@ from scripts import recompute_deepgenome_rankings as cli
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "DeepGenomeAgent Evaluation/supplementary/Supplementary_Data_Expert_Rankings.tsv"
-CATEGORIES = ROOT / "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/gene_categories.tsv"
+CATEGORIES = ROOT / "Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/gene_categories.tsv"
 REFERENCE = CATEGORIES.parent / "frozen"
 
 

@@ -148,7 +148,7 @@ _KNOWN_ARCHIVE_ANOMALIES = [
 def _validate_output_ownership(directory: Path) -> None:
     ranking_directory = (
         Path(__file__).resolve().parents[1]
-        / "Supplementary Fig. 12-15"
+        / "Supplementary Fig. 13-16"
         / "PhytoBench-Gene-for_plot"
         / "frozen"
     )

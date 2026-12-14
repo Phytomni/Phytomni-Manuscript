@@ -68,6 +68,6 @@ refresh is a separate author decision. Do not silently replace aligned values
 during repository cleanup.
 
 Elo, ranking distributions, pairwise probabilities, and expert agreement are
-owned by the [ranking aggregate dictionary](<../Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/DATA_DICTIONARY.md>).
+owned by the [ranking aggregate dictionary](<../Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/DATA_DICTIONARY.md>).
 They supply Fig. 2d-f and 2g-h (left). Rendering frozen tables, recomputing public
 rankings, and rerunning private original evaluations are different workflows.
