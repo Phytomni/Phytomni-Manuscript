@@ -209,6 +209,10 @@ The read-only commands `list`, `validate` and `probe` do not create one.
 
 Existing output files are not proof of a successful run. Validation decodes fresh
 images/PDFs; visual inspection and scientific comparisons remain separate checks.
+Each declared PDF represents one page. Before hashing and publishing, the
+runner removes a known white Chromium overflow page from Fig. 2b and
+Supplementary Fig. 16a–e only. Unexpected extra pages fail validation.
+Standalone exports do not include this runner check.
 If publication encounters a user edit, it reports a conflict and retains evidence
 instead of overwriting the edit during rollback. Publication is not a global
 multi-file crash-atomic transaction. Clean up only completed run directories after

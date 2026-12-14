@@ -5,6 +5,7 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import importlib.metadata
+import io
 import json
 import os
 import platform
@@ -22,7 +23,7 @@ from pathlib import Path
 from typing import Any, Collection
 
 from PIL import Image
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 
 from scripts.reproduce_lib import (
     ManifestError, TargetSelectionError, figure_prerequisites, repository_path,
@@ -107,6 +108,48 @@ def build_execution_units(targets: Collection[dict[str, Any]]) -> list[Execution
     ) for source, members in groups.items()]
 
 
+def _white_overflow(page) -> bool:
+    """Recognize only the clipped white rectangle emitted by pinned Kaleido."""
+    stream = page.get_contents()
+    if stream is None or len(stream.get_data()) > 512 or "/Annots" in page or "/AA" in page:
+        return False
+    ops = stream.operations
+    codes = [op for _, op in ops]
+    white = b"cm q re W* n q cm RG rg gs re f Q Q".split()
+    empty_text = b"q re W* n q cm gs BT ET Q Q".split()
+    if codes not in (white, white + empty_text):
+        return False
+    if codes != white and ops[len(white) + 6][0] != ops[9][0]:
+        return False
+    if ops[7][0] != [1, 1, 1] or ops[8][0] != [1, 1, 1]:
+        return False
+    graphics = page["/Resources"]["/ExtGState"][ops[9][0][0]]
+    return graphics == {"/ca": 1, "/BM": "/Normal"}
+
+
+def prepare_artifact(path: Path) -> dict[str, Any]:
+    """Normalize known white overflow pages in the private run before hashing."""
+    known = path.match("Fig. 2/output/fig.2b.phytobench-data.bar.pdf") or any(
+        path.match(f"Supplementary Fig. 16/output/supplementary_fig.16{panel}.model.paperbench-{task}.line.pdf")
+        for panel, task in zip("abcde", ("mp", "as", "cr", "ng", "pc"), strict=True)
+    )
+    if known and path.is_file() and not path.is_symlink():
+        try:
+            reader = PdfReader(path, strict=True)
+            if (not reader.is_encrypted and len(reader.pages) == 2
+                    and (reader.metadata or {}).get("/Creator") == "Chromium"
+                    and _white_overflow(reader.pages[1])):
+                writer = PdfWriter()
+                writer.add_page(reader.pages[0])
+                writer.add_metadata(reader.metadata)
+                cleaned = io.BytesIO()
+                writer.write(cleaned)
+                path.write_bytes(cleaned.getvalue())
+        except Exception as exc:
+            raise ArtifactError("Cannot safely normalize the PDF export") from exc
+    return inspect_artifact(path)
+
+
 def inspect_artifact(path: Path) -> dict[str, Any]:
     """Decode publication files; file validity is not scientific/visual validity."""
     try:
@@ -126,11 +169,12 @@ def inspect_artifact(path: Path) -> dict[str, Any]:
             details = {"format": "png", "width": width, "height": height}
         elif suffix == ".pdf":
             reader = PdfReader(path, strict=True)
-            if reader.is_encrypted or not reader.pages:
-                raise ArtifactError("encrypted or empty PDF")
+            if reader.is_encrypted or len(reader.pages) != 1:
+                raise ArtifactError("expected one unencrypted figure page")
             for page in reader.pages:
                 contents = page.get_contents()
-                if float(page.mediabox.width) <= 0 or float(page.mediabox.height) <= 0 or contents is None or not contents.get_data().strip():
+                if (float(page.mediabox.width) <= 0 or float(page.mediabox.height) <= 0
+                        or contents is None or not contents.get_data().strip() or _white_overflow(page)):
                     raise ArtifactError("PDF page has no content or positive geometry")
             details = {"format": "pdf", "pages": len(reader.pages)}
         else:
@@ -468,7 +512,7 @@ def run_targets(manifest: dict[str, Any], repo_root: Path, *,
                 for record in members:
                     record["reason_code"] = "timeout" if outcome.timed_out else "execution_failed"
                 continue
-            artifacts = {rel: inspect_artifact(_artifact_path(work_root, rel)) for rel in unit.artifacts}
+            artifacts = {rel: prepare_artifact(_artifact_path(work_root, rel)) for rel in unit.artifacts}
             publication = publish_unit(unit, root, work_root, run_dir, inputs, destinations, artifacts)
             for target, record in zip(unit.targets, members, strict=True):
                 record.update(publication_status=publication,
