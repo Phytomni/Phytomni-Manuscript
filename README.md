@@ -8,21 +8,38 @@ The application and agent runtime live in the separate [Phytomni-Bot repository]
 
 ### 1. Reproduce figures from public frozen inputs
 
-No private workbook, model download, API key, or live model call is needed. Prepare the [reference environment](#reference-environment), activate it, then run from the repository root:
+No private workbook, model download, API key, or live model call is needed.
+Prepare and activate the [reference environment](#reference-environment).
+From the repository root, inspect the available targets and check the inputs:
 
 ```bash
 ./reproduce.sh list
 ./reproduce.sh validate
-./reproduce.sh run --target fig-2 --timeout 600
+```
+
+`list` reports declarations and input availability. `validate` checks registered
+sources, notebook schemas and kernels, required input paths and the generated
+README matrix. Neither checks the runtime, verifies scientific results or
+executes notebooks.
+
+Choose **one** of the following runs. The first renders the complete Fig. 2
+panel set using Python. The second renders all available figures and also
+requires the prepared R library and `R_LIBS_USER`.
+
+```bash
+./reproduce.sh run --target fig-2 --target fig-2def --timeout 600
+```
+
+```bash
 ./reproduce.sh run --timeout 600
 ```
 
-`list` reports declarations and input availability without checking runtimes.
-`validate` checks public source/input contracts and README synchronization without
-executing notebooks. `run` generates fresh figures in isolated copies, validates
-every selected PDF/PNG, then publishes only declared outputs into the owning
-figure's `output/`. Shared notebooks execute once for the selected targets.
-Use repeated `--target ID` options to select several targets.
+`fig-2` alone covers a–c and the right halves of g–h. Add `fig-2def` for d–f
+and the left halves of g–h. Repeated `--target ID` options select several
+targets; shared notebooks execute once. For each source, `run` executes an
+isolated copy, validates its selected PDFs and PNGs and writes only those
+declared outputs to the owning figure's `output/`. A later source can fail
+after earlier results have been saved.
 
 No arguments show help. Invalid commands/targets return 2. Missing required data,
 runtime failures, invalid artifacts, or zero executed sources return nonzero.
@@ -32,15 +49,15 @@ target fails. Evaluation availability does not mask figure failures.
 [Fig. 2's guide](<Fig. 2/README.md>) explains the left and right halves of panels
 g-h. [The ranking-data guide](<Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md>)
 covers Fig. 2d-f,g-h (left) and Supplementary Figs. 12-15.
-[The SeedBench guide](<Supplementary Fig. 19/README.md>) covers Supplementary
-Fig. 19a, including the frozen task summaries and their aggregation provenance.
+[The Supplementary Fig. 19 guide](<Supplementary Fig. 19/README.md>) covers
+SeedBench task summaries (a) and AA-Omniscience hallucination rates (b).
 
 ### 2. Recompute public ranking statistics independently
 
-The public anonymous ranking table and gene-category mapping suffice for the
-11 numerical tables. This does not reconstruct private expert demographics or
-repeat the original model evaluations. Start with the independently saved
-100-replicate preview in the [ranking recomputation guide](<Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md>):
+Use the public anonymous ranking table and gene categories to recompute
+statistics without private demographics or new model evaluations. Follow the
+[ranking recomputation guide](<Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md#recompute-public-ranking-statistics>)
+to create a 100-replicate preview. To inspect the options without computing:
 
 ```bash
 python -m scripts.recompute_deepgenome_rankings --help
@@ -63,10 +80,12 @@ prerequisites without executing an evaluator:
 ./reproduce.sh probe --target eval-expert
 ```
 
-A probe reports discoverability only, not service health or successful evaluation.
-Unavailable prerequisites return nonzero. Neither `run` nor `validate` invokes
-an evaluator. A controlled publication update requires the complete private
-metadata/lineage checks described in the DeepGenomeAgent guide.
+This diagnostic **returns exit code 1 by design**. Both `eval-expert` and
+`eval-knowledge` declare manual prerequisites (`note_requires`) that the
+probe cannot verify, even if the files exist. Do not use these probes as a
+pass/fail check for public reproduction or service health. Neither `run` nor
+`validate` invokes an evaluator. A controlled ranking update requires the
+[private metadata and lineage checks](<Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md#author-only-publication-refresh>).
 
 ## Reference environment
 
@@ -88,7 +107,8 @@ uv sync --frozen --python 3.12.13
 source .venv/bin/activate
 ```
 
-Use a separate environment for optional evaluation dependencies. The figure
+Use a [separate environment for optional evaluation dependencies](<DeepGenomeAgent Evaluation/README.md#prepare-the-evaluation-environment>).
+Syncing the base environment can remove previously installed extras. The figure
 runner uses the activated interpreter and does not synchronize packages, install
 R dependencies, or fall back to another Python. For Python-only reproduction,
 select Python targets from `list`; all-figure execution also requires R.
@@ -108,13 +128,17 @@ Restore failure is a failure, not a reason to silently use another library.
 The runner creates run-local Python/R kernels, binds the explicit R library,
 disables user/site configuration, and does not require global kernel registration.
 
-`conda env create -f environment.yml` is an alternative convenience installation;
-it is not equivalent to the locked reference environment. Interactive Jupyter use
-is also supported: open the source notebook and run all cells with the appropriate
-Python or `ir` kernel. Standalone notebook/script execution saves figures only
-when `PHYTOMNI_SAVE=1`; otherwise it displays inline. Quote paths containing spaces.
-The manifest runner sets the save flag only for figure execution and retains
-executed copies without modifying source notebooks.
+`conda env create -f environment.yml` is a convenience installation, not a
+replacement for the locked setup. It does not specify all test and R packages
+(for example, `pytest` and `ggradar`).
+
+For interactive inspection, open a **figure** notebook with the appropriate
+Python or `ir` kernel and run it from its figure directory. Interactive plots
+can display inline; standalone scripts use the active graphics backend.
+Standalone sources save declared figure files only with `PHYTOMNI_SAVE=1`.
+The manifest runner sets this automatically for figure execution and retains
+executed copies without modifying source notebooks. Quote paths containing
+spaces or shell metacharacters such as `&`.
 
 ## Reproduction matrix
 
@@ -123,7 +147,7 @@ Update it with `python -m scripts.render_reproduce_matrix --write-readme README.
 Read-only `validate` and CI reject drift.
 
 <!-- BEGIN:REPRODUCE_MATRIX -->
-Legend: ✓ = data ships in the repo · ⚠ = data pending (you must supply it) · *inline* = data is hardcoded in the notebook. Artifacts are written only when `PHYTOMNI_SAVE=1` is set; a default run renders inline and writes nothing.
+Legend: ✓ = input present · ⚠ = input missing · *inline* = data in the source. `./reproduce.sh run` sets `PHYTOMNI_SAVE=1` automatically. For standalone execution, set it explicitly to save the declared figures.
 
 | Figure | File | Kernel | Input data | Status | Emits (into output/ when PHYTOMNI_SAVE=1) |
 |---|---|---|---|---|---|
@@ -154,7 +178,8 @@ Legend: ✓ = data ships in the repo · ⚠ = data pending (you must supply it) 
 
 ## Run evidence and verification
 
-Each invocation has a unique `logs/reproduce/<run-id>/` directory:
+Each figure run creates a unique `logs/reproduce/<run-id>/` directory.
+The read-only commands `list`, `validate` and `probe` do not create one.
 
 - `shareable/summary.json`: target and execution-unit coverage, timestamps,
   status/reason codes, source/input/artifact hashes, environment and publication state.
@@ -195,9 +220,10 @@ sum to 160 while its existing count-label formula scales by 167. These scientifi
 discrepancies need author reconciliation; structural cleanup does not replace data
 or recover a retired source to fill a gap.
 
-Fig. 2a retains the manuscript-aligned Phyto-Chatbot values 0.720 and 0.084,
-with both original workbook and aligned values recorded in provenance. Corrected
-source workbooks are needed before a separate scientific update. See the
+For Fig. 2a, reviewed Supplementary Data 4 now matches the manuscript's
+Phyto-Chatbot identification accuracy (0.720). Only the Supplementary Data 5
+Trace BLEU-4 discrepancy remains unresolved. The [Fig. 2 guide](<Fig. 2/README.md#core-benchmark-inputs-and-author-only-refresh>)
+records both the source value and the retained manuscript value (0.084). See the
 [Fig. 2 data dictionary](<Fig. 2/DATA_DICTIONARY.md>) and
 [ranking data dictionary](<Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/DATA_DICTIONARY.md>)
 for units, denominators, scope, missingness and intervals.
@@ -207,7 +233,9 @@ inputs. Their removal and publication/archive obligations require an explicit
 provenance decision. Software citation authors, preferred version and citation
 metadata likewise require confirmation; no DOI or data relicensing is inferred.
 
-A local release candidate should contain only verified current-run figures,
+For routine sharing, inspect `shareable/` and select only the intended files.
+CI uploads figures and status evidence; it does not publish a release.
+A separately authorized local release candidate may include verified current-run figures,
 shareable status evidence, individually audited executed sources, and their public
 input/manifest/lock provenance. Audit executed notebook outputs before sharing.
 Do not include private inputs, raw logs, backups, local plans or credentials.

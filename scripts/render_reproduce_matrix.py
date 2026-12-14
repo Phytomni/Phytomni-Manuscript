@@ -75,9 +75,9 @@ def _format_status(target: dict[str, Any]) -> str:
 def render_matrix(manifest: dict[str, Any], repo_root: Path | None = None) -> str:
     """Render the reproduction matrix markdown table from a manifest dict."""
     rows: list[str] = [
-        "Legend: ✓ = data ships in the repo · ⚠ = data pending (you must supply it) · "
-        "*inline* = data is hardcoded in the notebook. Artifacts are written only when "
-        "`PHYTOMNI_SAVE=1` is set; a default run renders inline and writes nothing.",
+        "Legend: ✓ = input present · ⚠ = input missing · *inline* = data in the source. "
+        "`./reproduce.sh run` sets `PHYTOMNI_SAVE=1` automatically. "
+        "For standalone execution, set it explicitly to save the declared figures.",
         "",
         TABLE_HEADER,
         TABLE_SEP,
