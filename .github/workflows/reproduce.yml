@@ -8,6 +8,13 @@ jobs:
   checks:
     name: Public contracts and unit tests
     runs-on: ubuntu-24.04
+    # Match the numerical kernels used for the ranking regression fixtures.
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_CORETYPE: Haswell
+      NPY_DISABLE_CPU_FEATURES: X86_V4,AVX512_ICL,AVX512_SPR
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -17,6 +24,27 @@ jobs:
         run: |
           uv lock --check
           uv sync --frozen
+      - name: Check CPU support and report numerical kernels
+        env:
+          OPENBLAS_VERBOSE: "2"
+        run: |
+          LC_ALL=C lscpu | grep -E '^(Architecture|Model name|Flags):'
+          for feature in avx2 fma; do
+            if ! grep -qw "$feature" /proc/cpuinfo; then
+              echo "::error::The Haswell OpenBLAS kernel requires CPU feature: $feature"
+              exit 1
+            fi
+          done
+          .venv/bin/python - <<'PY'
+          import sys
+          import numpy as np
+          import pandas as pd
+          import scipy.linalg
+
+          print("Python:", sys.version)
+          print("NumPy:", np.__version__, "SciPy:", scipy.__version__, "pandas:", pd.__version__)
+          print("NumPy SIMD:", np.lib.introspect.opt_func_info(func_name="^(exp|log)$", signature="float64"))
+          PY
       - name: Validate public inputs and run Python tests
         run: |
           source .venv/bin/activate
