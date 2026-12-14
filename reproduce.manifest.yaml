@@ -153,6 +153,20 @@ targets:
     expected_artifacts:
       - "Extended Data Fig. 6 and Supplementary Fig. 8/output/extended_data_fig.6b.pdf"
 
+  - id: ext-data-6c
+    label: Ext. Data 6c
+    phase: figure
+    kind: py_script
+    path: "Extended Data Fig. 6 and Supplementary Fig. 8/extended_data_fig. 6c.py"
+    workdir: "Extended Data Fig. 6 and Supplementary Fig. 8"
+    kernel: none
+    status: run
+    requires_data:
+      - "Extended Data Fig. 6 and Supplementary Fig. 8/PhytoBench-Data-tasks-for_plot.tsv"
+      - "Extended Data Fig. 6 and Supplementary Fig. 8/PhytoBench-Data-tasks-for_plot-provenance.json"
+    expected_artifacts:
+      - "Extended Data Fig. 6 and Supplementary Fig. 8/output/extended_data_fig.6c.pdf"
+
   - id: ext-data-6de
     label: Ext. Data 6d,e
     phase: figure

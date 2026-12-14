@@ -1,0 +1,38 @@
+{
+  "panel": "31329C Extended Data Fig. 6c",
+  "status": "Reconstructed from aggregate counts; original plotting source unavailable",
+  "source": {
+    "revision": "31329B",
+    "file": "Supplementary Data 6.xlsx",
+    "sha256": "3ad6b3c367299498ab203b0fa55e4c8f2fc4f80608ab5ea67de0d885da12f4f4",
+    "sheet": "sheet1",
+    "questions": "A4:A1023",
+    "classification": "B4:B1023",
+    "judgment_columns_in_display_order": [
+      "AA",
+      "AI",
+      "G",
+      "I",
+      "K",
+      "M",
+      "O",
+      "Q",
+      "S"
+    ]
+  },
+  "aggregation": "Group by Classification. N counts questions, each system column counts TRUE judgments. Accuracy (%) = 100 * correct / N.",
+  "display_to_source_labels": {
+    "Phyto-ChatBot (Knowledge Agent)": "Phyto-Chatbot (Knowledge Agent)",
+    "gene function domain": "gene functional domain",
+    "homlogous gene extraction": "homologous genes extraction",
+    "epitranscription information": "epitranscriptome information"
+  },
+  "reference": {
+    "file": "2025-11-31329C_Article_File.pdf",
+    "sha256": "c2ae6379d692ab7fc52569b5ba8c6da853662c229a6e9044d9bd7ef7c3d3ad10",
+    "page": 82,
+    "caption_lines": "1398–1400",
+    "scope": "22 displayed task rows, 9 systems, 1,020 judgments per system. All 198 printed percentages match at display precision."
+  },
+  "table_sha256": "6695f8f9fb001074aa33354b97e5586f271335b13ef10e3af783607d7a7f04ee"
+}

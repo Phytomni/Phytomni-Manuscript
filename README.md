@@ -52,6 +52,8 @@ g-h. [The ranking-data guide](<Supplementary Fig. 13-16/PhytoBench-Gene-for_plot
 covers Fig. 2d-f,g-h (left) and Supplementary Figs. 13-16.
 [The Supplementary Fig. 20 guide](<Supplementary Fig. 20/README.md>) covers
 SeedBench task summaries (a) and AA-Omniscience hallucination rates (b).
+The [Extended Data Fig. 6c guide](<Extended Data Fig. 6 and Supplementary Fig. 8/README.md>)
+documents the reconstructed task-level accuracy heatmap.
 
 ### 2. Recompute public ranking statistics independently
 
@@ -178,6 +180,7 @@ Legend: ✓ = input present · ⚠ = input missing · *inline* = data in the sou
 | Ext. Data 5d | `Extended Data Fig. 5/extended_data_fig. 5d.ipynb` | `python3` | *inline* | `run` | `extended_data_fig.5d.pdf` |
 | Ext. Data 6a | `Extended Data Fig. 6 and Supplementary Fig. 8/extended_data_fig. 6ab-s8ab.ipynb` | `ir` (R) | *inline* | `run` | `extended_data_fig.6a.pdf` |
 | Ext. Data 6b | `Extended Data Fig. 6 and Supplementary Fig. 8/extended_data_fig. 6ab-s8ab.ipynb` | `ir` (R) | *inline* | `run` | `extended_data_fig.6b.pdf` |
+| Ext. Data 6c | `Extended Data Fig. 6 and Supplementary Fig. 8/extended_data_fig. 6c.py` | `python3` (script) | `PhytoBench-Data-tasks-for_plot.tsv` ✓, `PhytoBench-Data-tasks-for_plot-provenance.json` ✓ | `run` | `extended_data_fig.6c.pdf` |
 | Ext. Data 6d,e | `Extended Data Fig. 6 and Supplementary Fig. 8/extended_data_fig. 6de-s8de.ipynb` | `python3` | *inline* | `run` | `extended_data_fig.6d.pdf` / `extended_data_fig.6e.pdf` |
 | Supp. 8a | `Extended Data Fig. 6 and Supplementary Fig. 8/extended_data_fig. 6ab-s8ab.ipynb` | `ir` (R) | *inline* | `run` | `supplementary_fig.8a.pdf` |
 | Supp. 8b | `Extended Data Fig. 6 and Supplementary Fig. 8/extended_data_fig. 6ab-s8ab.ipynb` | `ir` (R) | *inline* | `run` | `supplementary_fig.8b.pdf` |
@@ -260,9 +263,10 @@ currently supplied plotting sources, not every manuscript panel.
 Ext. Data 5a/b share the year CSV and inline disciplinary counts; either selection
 requires the CSV because the source executes as a whole. Ext. Data 6a/b and
 Supp. 8a/b share the benchmark/radar source; Ext. Data 6d/e and Supp. 8d/e
-share the AnalystAgent source. Supp. 8c is a separate ablation.
+share the AnalystAgent source. Ext. Data 6c uses aggregate counts from
+Supplementary Data 6; Supp. 8c is a separate ablation.
 
-Ext. Data 6c has no current plotting source. Some supplied AnalystAgent inline
+Some supplied AnalystAgent inline
 totals differ from the manuscript's rounded overview. Ext. Data 5d category counts
 sum to 160 while its existing count-label formula scales by 167. These scientific
 discrepancies need author reconciliation; structural cleanup does not replace data

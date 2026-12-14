@@ -89,6 +89,7 @@ def test_root_guide_covers_inspection_complete_fig2_and_all_figures():
 
 @pytest.mark.parametrize(("directory", "targets"), [
     ("Fig. 2", {"fig-2", "fig-2def"}),
+    ("Extended Data Fig. 6 and Supplementary Fig. 8", {"ext-data-6c"}),
     ("Supplementary Fig. 13-16/PhytoBench-Gene-for_plot", {"fig-2def", "supp-13-16"}),
     ("Supplementary Fig. 20", {"supp-20"}),
 ])
