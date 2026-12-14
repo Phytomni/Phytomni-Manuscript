@@ -14,47 +14,46 @@ is one complete, no-tie R1–R5 ranking of five models. The
 the fields; the [public category map](supplementary/expert_panel_category_map.tsv)
 describes privacy-reviewed demographic aggregation, not row-level demographics.
 
-`scripts.recompute_deepgenome_rankings` recomputes 11 numerical and assignment
-tables using only this public scoring table and the public gene-category map.
-It does not require private metadata, lineage files, responses, judgment logs,
-credentials, or model services. See the
-[public recomputation command](<../Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md#recompute-public-ranking-statistics>)
-for a 100-replicate preview and the separately authorized 10,000-replicate full
-comparison. Both write independent nonpublication outputs, never the accepted
-frozen snapshot. Public recomputation cannot reconstruct individual demographics
-or the private-panel aggregation workflow; the released panel summary remains
-a frozen public figure input.
+For a 100-replicate preview or a separately authorized full comparison, use
+the [public recomputation command](<../Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md#recompute-public-ranking-statistics>).
+It writes independent results from public inputs without a model service.
+Public recomputation cannot reconstruct individual demographics or replace
+the [author-only publication refresh](<../Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md#author-only-publication-refresh>).
 
 ## Plackett–Luce scoring notebook
 
-`score_plackett_luce.ipynb` converts expert rankings into Plackett–Luce
-log-strengths, Elo-like scores and confidence intervals, and pairwise win
-probabilities. Its default models are `Gemini`, `Grok`, `OpenAI`, `Phytomni`, and
-`Claude`; the likelihood supports any configured count of at least two models.
-The manuscript recomputation and publication workflows deliberately require the
-fixed five-model public-release schema and preserve its anonymous expert IDs.
-
-For an offline repository check, use the locked base environment. Without a
-private score path, the notebook performs deterministic checks, reports
-`SKIPPED`, and does not fit or invent benchmark results:
+For a quick offline check, activate the [reference Python environment](../README.md#reference-environment)
+and run the tests. This does not execute the full notebook.
 
 ```bash
-uv sync --frozen
-uv run --frozen --no-sync pytest tests/test_deepgenome_scoring_notebooks.py -v
-mkdir -p /tmp/deepgenome-notebook-runs
-uv run --frozen --no-sync jupyter nbconvert --to notebook --execute \
-  --output-dir=/tmp/deepgenome-notebook-runs \
+python -m pytest tests/test_deepgenome_scoring_notebooks.py -q
+```
+
+**Running the notebook without overrides starts 10,000 successful bootstrap
+replicates**, even without private inputs. It fits the public rankings, estimates
+Elo-like scores and pairwise win probabilities, and computes agreement statistics.
+Only the private panel composition is skipped when `DEEPGENOME_EXPERT_METADATA`
+is unset. Full runs require separate authorization.
+
+The optional notebook preview below limits resampling to 100 replicates.
+Its intervals are provisional. It clears inherited private inputs and aggregate
+exports for this command and saves an executed copy in a new temporary directory.
+
+```bash
+preview_dir=$(mktemp -d) &&
+DEEPGENOME_SCORE_TSV= DEEPGENOME_EXPERT_METADATA= DEEPGENOME_EXPORT_DIR= \
+DEEPGENOME_BOOTSTRAP_REPLICATES=100 \
+  python -m nbconvert --to notebook --execute --output-dir="$preview_dir" \
   "DeepGenomeAgent Evaluation/score_plackett_luce.ipynb"
 ```
 
-Set `DEEPGENOME_SCORE_TSV=/absolute/path/to/score.tsv` to fit a private ranking
-table. Set `DEEPGENOME_MODEL_COLUMNS=Gemini,Claude,Model_X` for a different
-comma-separated model set, retaining `Gemini` as the reference model.
-`DEEPGENOME_EXPORT_DIR=/absolute/path/to/export-dir` opts into writing aggregate
-TSVs; exports are disabled by default and should use a temporary or explicitly
-managed data directory. This configurable notebook workflow is distinct from
-the strict public-cohort CLI and the
-[author-only publication refresh](<../Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md#author-only-publication-refresh>).
+The notebook defaults to the linked anonymous table. `DEEPGENOME_SCORE_TSV`
+can select another release with the same columns, anonymous IDs and cohort,
+not the private `score.tsv` with raw `Expert` identifiers. The likelihood
+functions support two or more models, but this notebook and the manuscript
+CLI require the five published columns: `Gemini`, `Grok`, `OpenAI`, `Phytomni`
+and `Claude`. For a separately managed export, set `DEEPGENOME_EXPORT_DIR`
+to a private directory outside the publication snapshot.
 
 ## Cross-response hallucination scoring
 
@@ -74,54 +73,82 @@ workbook, response corpus, and judgment logs are not shipped. Compact frozen
 Claude metrics used by the figures are documented in the
 [Fig. 2 input guide](<../Fig. 2/README.md#gene-metric-data-ownership>).
 
-### Aggregate recorded judgment logs
+### Prepare the evaluation environment
 
-The default notebook execution is offline. Its optional analysis dependencies
-are installed with `deepgenome-eval`. To aggregate existing logs without
-contacting a service, leave live judging disabled and provide the log directory:
+In a separate shell at the repository root, create and activate a dedicated
+environment for the optional packages. Keep the figure environment separate:
+an exact base sync can remove extras. Use this shell for the log, BERTScore
+and live evaluation examples, not for the base sync.
 
 ```bash
-uv sync --frozen --extra deepgenome-eval
-mkdir -p /tmp/deepgenome-notebook-runs
+eval_env="$HOME/.venvs/phytomni-deepgenome-eval"
+UV_PROJECT_ENVIRONMENT="$eval_env" uv sync --frozen --python 3.12.13 --extra deepgenome-eval
+source "$eval_env/bin/activate"
+```
+
+### Aggregate recorded judgment logs
+
+Replace the log path with the directory containing your recorded judgments.
+This example requests all five models and disables live calls regardless of
+earlier shell settings. No API key is needed. Each run saves a separate notebook
+copy. For a subset, set the model list to the IDs present in your logs.
+
+```bash
+offline_dir=$(mktemp -d) &&
+DEEPGENOME_RUN_LIVE_JUDGING=0 \
+DEEPGENOME_MODEL_IDS=phytomni,gemini,claude,openai,grok \
 DEEPGENOME_JUDGMENT_DIR=/absolute/path/to/frozen/judgment-logs \
-  uv run --frozen --no-sync --extra deepgenome-eval jupyter nbconvert \
-  --to notebook --execute --output-dir=/tmp/deepgenome-notebook-runs \
+  python -m nbconvert --to notebook --execute --output-dir="$offline_dir" \
   "DeepGenomeAgent Evaluation/score_hallucination.ipynb"
 ```
+
+Missing or invalid logs are counted. With no valid logs, the notebook reports
+`SKIPPED`; the printed prior-run reference values are not new measurements.
 
 ### Run a new live evaluation
 
-This is a separate, explicitly opted-in evaluation, not a prerequisite for
-public figure reproduction. Install the extra and NLTK sentence tokenizer,
-create the private log directory, and provide the seven settings below:
+This optional, potentially billable step requires authorization. Use the
+evaluation environment above, replace the example paths and judge settings,
+and supply `DEEPGENOME_API_KEY` through a private environment or secret manager.
+Never paste a key into a tracked file. Install the tokenizer before the run:
 
 ```bash
-uv sync --frozen --extra deepgenome-eval
-uv run --frozen --no-sync --extra deepgenome-eval python -m nltk.downloader punkt_tab
-mkdir -p /absolute/path/to/judgment-logs
-mkdir -p /tmp/deepgenome-notebook-runs
+python -m nltk.downloader punkt_tab
+```
+
+With `DEEPGENOME_MODEL_IDS` unset the notebook selects all five models.
+Claude Research requires `DEEPGENOME_RESPONSE_ARCHIVE` (a ZIP); the other
+models require `DEEPGENOME_RESPONSE_ROOT` (a directory). The example selects
+the complete cohort explicitly. Use `DEEPGENOME_MODEL_IDS=claude` for a
+Claude-only run without the response root, or a comma-separated subset of
+the other IDs without the ZIP. A subset is not a five-model evaluation.
+
+```bash
+mkdir -p /absolute/path/to/private/new-judgments &&
+judgment_dir=$(mktemp -d /absolute/path/to/private/new-judgments/run-XXXXXXXX) &&
+live_dir=$(mktemp -d) &&
+DEEPGENOME_MODEL_IDS=phytomni,gemini,claude,openai,grok \
 DEEPGENOME_QUERY_WORKBOOK=/absolute/path/to/queries.xlsx \
 DEEPGENOME_RESPONSE_ROOT=/absolute/path/to/response-corpus \
-DEEPGENOME_JUDGMENT_DIR=/absolute/path/to/judgment-logs \
+DEEPGENOME_RESPONSE_ARCHIVE=/absolute/path/to/Claude.zip \
+DEEPGENOME_JUDGMENT_DIR="$judgment_dir" \
 DEEPGENOME_API_BASE_URL=https://judge.example/v1 \
-DEEPGENOME_API_KEY=replace-with-private-key \
+DEEPGENOME_API_KEY="${DEEPGENOME_API_KEY:?Supply a private judge key}" \
 DEEPGENOME_JUDGE_MODEL=replace-with-pinned-model \
 DEEPGENOME_RUN_LIVE_JUDGING=1 \
-  uv run --frozen --no-sync --extra deepgenome-eval jupyter nbconvert \
-  --to notebook --execute --output-dir=/tmp/deepgenome-notebook-runs \
+  python -m nbconvert --to notebook --execute --output-dir="$live_dir" \
   "DeepGenomeAgent Evaluation/score_hallucination.ipynb"
 ```
 
-With live judging disabled, a missing judgment directory or absence of valid
-logs reports `SKIPPED` instead of fabricating a score. With
-`DEEPGENOME_RUN_LIVE_JUDGING=1`, missing private inputs or API settings, or an
-unavailable NLTK `punkt_tab`, raises an actionable error and fails before
-constructing the judge client. Each live log records a sanitized API base URL,
-judge model, UTC timestamp, relevant package versions, and SHA-256 checksums
-for the question and ordered responses. It never serializes the API key or
-URL credentials, query, or fragment. Keep real credentials out of tracked files.
+Keep the new `$judgment_dir` for this run. Never point live judging at archived
+logs. To resume an interrupted evaluation, reuse only that run's private
+directory with the same inputs and settings. The notebook reuses matching
+judgments but can replace incompatible logs and updates `progress.json`.
+Use the offline command above to inspect existing results without replacing them.
 
-The examples write executed copies to
-`/tmp/deepgenome-notebook-runs/score_plackett_luce.ipynb` and
-`/tmp/deepgenome-notebook-runs/score_hallucination.ipynb`. The tracked canonical
-notebooks remain output-free; none of these examples executes them in place.
+Missing required inputs, API settings or NLTK `punkt_tab` cause the live
+preflight to fail before constructing the judge client. Record the actual
+model, endpoint and `DEEPGENOME_MAX_CONCURRENT` (default 32) for later log
+validation. Logs include sanitized endpoint metadata, version and checksum
+information, response text and judge outputs. Keep logs and executed notebooks
+private; the examples never execute a tracked notebook in place.
