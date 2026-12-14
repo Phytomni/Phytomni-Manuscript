@@ -7,12 +7,10 @@ Fig. 2g-h Elo panels are rendered by the Supplementary Fig. 12-15 notebook.
 
 ## Render frozen panels
 
-From the repository root, install the locked figure environment and run both
-targets to obtain the complete Fig. 2 panel set:
+Prepare and activate the [reference Python environment](../README.md#reference-environment).
+From the repository root, run both targets for the complete Fig. 2 panel set:
 
 ```bash
-uv sync --frozen
-source .venv/bin/activate
 ./reproduce.sh run --target fig-2 --target fig-2def
 ```
 
@@ -58,7 +56,7 @@ private workbooks.
 Only for an authorized source-data refresh, provide the four private workbooks:
 
 ```bash
-uv run --frozen --no-sync python -m scripts.freeze_fig2_core_metrics \
+python -m scripts.freeze_fig2_core_metrics \
   --knowledge-id /path/to/knowledge-identification.xlsx \
   --knowledge-trace /path/to/knowledge-trace.xlsx \
   --data /path/to/data-benchmark.xlsx \
@@ -95,13 +93,48 @@ five-model `PhytoBench-Gene-BERTScore-for_plot.tsv` and
 does not load private responses or rerun a judge. Cross-response contradiction
 measures inconsistency, not independently verified factual incorrectness.
 
-For an authorized metric refresh, pass
-`--frozen-dir "Fig. 2/PhytoBench-Gene-metrics-for_plot"` and
-`--figure-dir "Fig. 2"` to the gene-metric freezer from the repository root.
-Its other arguments require the private source workbook, response archive,
-and recorded judgment logs. Neither output argument may point into the
+### Validate private inputs without scoring
+
+From the repository root, supply the original source workbook and Claude ZIP.
+This checks the workbook, category table and archive, not the judgment logs.
+It neither loads the BERTScore model nor writes any output.
+
+```bash
+python -m scripts.freeze_fig2_gene_metrics --validate-only \
+  --source-workbook /absolute/path/to/source.xlsx \
+  --claude-archive /absolute/path/to/Claude.zip \
+  --gene-categories "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/gene_categories.tsv"
+```
+
+### Recompute metrics from recorded judgments (authors only)
+
+Only after authorizing a replacement of the four compact files and two figure
+tables, activate the [separate evaluation environment](<../DeepGenomeAgent Evaluation/README.md#prepare-the-evaluation-environment>).
+BERTScore requires `deepgenome-eval` and may download encoder weights. This
+step validates the recorded judge settings without calling a judge or requiring
+an API key. The settings below match the [published run](PhytoBench-Gene-metrics-for_plot/PhytoBench-Gene-Claude-metrics-provenance.json),
+including concurrency 4 rather than the current notebook default of 32.
+For a different run, use its recorded settings.
+
+```bash
+DEEPGENOME_API_BASE_URL=https://api.modelarts-maas.com/v2 \
+DEEPGENOME_JUDGE_MODEL=deepseek-v3.2 \
+DEEPGENOME_MAX_CONCURRENT=4 \
+  python -m scripts.freeze_fig2_gene_metrics \
+  --source-workbook /absolute/path/to/source.xlsx \
+  --claude-archive /absolute/path/to/Claude.zip \
+  --gene-categories "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/gene_categories.tsv" \
+  --judgment-dir /absolute/path/to/frozen/judgment-logs \
+  --hallucination-notebook "DeepGenomeAgent Evaluation/score_hallucination.ipynb" \
+  --frozen-dir "Fig. 2/PhytoBench-Gene-metrics-for_plot" \
+  --figure-dir "Fig. 2"
+```
+
+Neither output directory may point into the
 [ranking publication](<../Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md>).
-Reproducing the figures from their frozen tables does not require a refresh.
+Generating [new live judgments](<../DeepGenomeAgent Evaluation/README.md#run-a-new-live-evaluation>)
+is a separate evaluation, not a substitute for replaying the recorded logs.
+None of these steps is necessary for rendering the frozen figures.
 
 See the [repository README](../README.md) for the locked environment and figure
 commands. Saved figures go to this directory's `output/` only when

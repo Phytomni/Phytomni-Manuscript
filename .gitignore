@@ -95,8 +95,8 @@ ipython_config.py
 #Pipfile.lock
 
 # UV
-#   uv.lock IS committed — this is a reproducibility repo; the lock pins exact
-#   transitive versions so `uv sync --frozen` reproduces the environment bit-for-bit.
+#   Commit uv.lock to pin resolved Python dependencies. The OS, fonts and
+#   rendered bytes are not fixed by the Python lockfile.
 
 # poetry
 #   Similar to Pipfile.lock, it is generally recommended to include poetry.lock in version control.
@@ -223,7 +223,8 @@ CLAUDE.md
 AnalystAgent Evaluation/PhytoBench-Analysis/
 AnalystAgent Evaluation/submit_log/
 
-# DataAgent evaluation: runtime rewrite/nl2sql outputs (not committed)
+# DataAgent evaluation: private prompt template and runtime outputs
+DataAgent Evaluation/src/prompt_template.yaml
 DataAgent Evaluation/output/
 DataAgent Evaluation/result/
 

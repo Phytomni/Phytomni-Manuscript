@@ -10,7 +10,7 @@ and order, 0-1 axis, and 14 x 8 inch size are preserved. Panel b is written to
 ## Reproduce the figure
 
 Prepare the locked Python and R environments following the repository
-[README](../README.md), activate Python, and set `R_LIBS_USER` to the prepared
+[README](../README.md#reference-environment), activate Python, and set `R_LIBS_USER` to the prepared
 R library. Then run from the repository root:
 
 ```bash
@@ -54,9 +54,11 @@ means and zero counts. It contains no raw prompts, responses, question IDs,
 private source paths, or credentials. The private reviewed Data 21 workbook
 and author-only correction audit remain outside Git.
 
-## Author-only source refresh
+## Author-only SeedBench source refresh (panel a)
 
-Only after an explicitly approved data revision, run:
+This command updates only SeedBench. It does not read or write the
+AA-Omniscience inputs for panel b. Only after an explicitly approved data
+revision, run:
 
 ```bash
 python -m scripts.freeze_seedbench_metrics \
@@ -76,11 +78,14 @@ inputs to be reconciled before figure regeneration.
 `AA-Omniscience-for_plot.tsv` contains one row per evaluated model and the
 aggregate counts used to derive panel b. The hallucination rate is
 `Incorrect / (Incorrect + Partial + Not_attempted)`, matching the manuscript
-definition. The displayed percentage is rounded to the nearest whole percent
-only for the figure label. `Total`, `Attempted`, and the three outcome counts
-are retained so the denominator is auditable.
+definition. Both bar lengths and labels use `Hallucination_rate_percent`,
+rounded to the nearest whole percent. The table retains the unrounded
+`Hallucination_rate`, `Total`, `Attempted` and all three outcome counts
+so the denominator is auditable.
 
 `AA-Omniscience-for_plot-provenance.json` records the author-supplied source
 workbook name, SHA-256, source sheet, derivation formula, and frozen-table
-hash. The source workbook is outside Git; no prompts, responses, or credentials
-are copied into this repository.
+hash. The source workbook (Supplementary Data 24) is outside Git; no prompts,
+responses or credentials are copied into this repository. The repository has
+no panel b import command. Any change requires separate review of the source
+counts, derived percentages, frozen table and provenance before rendering.

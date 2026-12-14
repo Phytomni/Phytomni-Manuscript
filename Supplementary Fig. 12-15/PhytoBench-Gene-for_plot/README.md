@@ -7,9 +7,10 @@ Commands below run from the repository root. The
 
 ## Render the accepted figures
 
+Prepare and activate the [reference Python environment](../../README.md#reference-environment)
+before running any of the commands in this guide.
+
 ```bash
-uv sync --frozen
-source .venv/bin/activate
 ./reproduce.sh run --target fig-2def --target supp-12-15
 ```
 
@@ -79,20 +80,23 @@ The public score release and `gene_categories.tsv` are sufficient to recompute
 are not required. This command does not reconstruct `expert_panel_summary.tsv`
 or individual demographics and cannot replace the 13-file publication snapshot.
 
-Start with one 100-replicate preview in a fresh independent directory:
+Start with a 100-replicate preview. The first two lines allocate a fresh
+directory on each run, so rerunning the example preserves earlier results.
 
 ```bash
-uv run --frozen --no-sync python -m scripts.recompute_deepgenome_rankings \
+mkdir -p local_exports/ranking-recomputation &&
+preview_dir=$(mktemp -d local_exports/ranking-recomputation/preview-XXXXXXXX) &&
+python -m scripts.recompute_deepgenome_rankings \
   --score-tsv "DeepGenomeAgent Evaluation/supplementary/Supplementary_Data_Expert_Rankings.tsv" \
   --gene-categories "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/gene_categories.tsv" \
   --seed 20260714 --bootstrap-replicates 100 --max-failed-fits 10 \
-  --output-dir "local_exports/ranking-recomputation/preview-001" \
+  --output-dir "$preview_dir" \
   --reference-dir "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/frozen"
 ```
 
 All six non-reference arguments are required; `--reference-dir` is optional.
-The CLI checks the canonical source-column order, original anonymous expert
-IDs, complete R1–R5 permutations, category join, and the 600-assignment,
+The CLI checks the canonical source-column order, the contiguous anonymous
+ID set (E001–E120), complete R1–R5 permutations, category join, and the 600-assignment,
 120-expert, 200-gene cohort. It reports aggregate progress at 10% milestones.
 It preserves the computational species order recorded by the implementation;
 the figure's display-species order must not be applied to bootstrap sampling.
@@ -112,8 +116,8 @@ remain `Applied: false`, not passed. A successful preview does not establish
 full numerical equivalence.
 
 After reviewing preview cost and obtaining separate authorization, use
-`--bootstrap-replicates 10000` with a different fresh directory such as
-`local_exports/ranking-recomputation/full-001`. Keep `--seed 20260714`,
+`--bootstrap-replicates 10000` and allocate a fresh directory by replacing
+`preview-XXXXXXXX` with `full-XXXXXXXX` above. Keep `--seed 20260714`,
 `--max-failed-fits 10`, and the same public inputs and reference. Full comparison
 requires matching input hashes and configuration and compares every numerical
 table's schema, row order, values, and deterministic TSV bytes. Half-run
@@ -142,7 +146,7 @@ this ranking freezer. Those belong to the separate
 Only after authorizing a production refresh, run:
 
 ```bash
-uv run --frozen --no-sync python -m scripts.freeze_deepgenome_rankings \
+python -m scripts.freeze_deepgenome_rankings \
   --score-tsv "DeepGenomeAgent Evaluation/supplementary/Supplementary_Data_Expert_Rankings.tsv" \
   --expert-column AnonymousExpertID \
   --gene-categories "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/gene_categories.tsv" \

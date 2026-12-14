@@ -538,7 +538,7 @@ def parse_args() -> argparse.Namespace:
         description="Evaluate trace-style QA answers with BLEU, ROUGE, BERTScore, semantic similarity, and optional BLEURT.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument("--input", required=True, type=Path, help="Input .xlsx/.xls/.csv file.")
+    parser.add_argument("--input", required=True, type=Path, help="Input .xlsx or .csv file.")
     parser.add_argument("--output-dir", required=True, type=Path, help="Directory for evaluation outputs.")
     parser.add_argument("--models", required=True, nargs="+", help="Model answer columns to evaluate.")
     parser.add_argument("--reference-column", default="answer", help="Reference answer column.")

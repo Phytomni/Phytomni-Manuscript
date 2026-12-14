@@ -1,11 +1,13 @@
 import re
+import shlex
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
+from string import Template
 
 import pandas as pd
 import pytest
-import shlex
 import yaml
 
 from scripts.freeze_deepgenome_rankings import (
@@ -18,17 +20,87 @@ from scripts.freeze_deepgenome_rankings import (
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_root_guide_commands_use_actual_target_ids_and_parsers():
+def bash_lines(document):
+    for block in re.findall(r"```bash\n(.*?)```", document, re.DOTALL):
+        for line in block.replace("\\\n", " ").splitlines():
+            if tokens := shlex.split(line, comments=True):
+                yield tokens
+
+
+def test_reference_setup_matches_ci_and_isolates_evaluation_extras(tmp_path):
+    jobs = yaml.safe_load((ROOT / ".github/workflows/reproduce.yml").read_text())["jobs"]
+    versions = {
+        step["with"]["python-version"]
+        for job in jobs.values()
+        for step in job["steps"] if "setup-uv" in step.get("uses", "")
+    }
+    commands = list(bash_lines((ROOT / "README.md").read_text()))
+    [sync] = [args for args in commands if args[:2] == ["uv", "sync"]]
+    assert "--frozen" in sync and "--extra" not in sync
+    assert versions == {sync[sync.index("--python") + 1]}
+    assert commands.index(["uv", "lock", "--check"]) < commands.index(sync)
+    assert commands.index(sync) < commands.index(["source", ".venv/bin/activate"])
+
+    evaluator = (ROOT / "DeepGenomeAgent Evaluation/README.md").read_text()
+    [setup] = [block for block in re.findall(r"```bash\n(.*?)```", evaluator, re.DOTALL)
+               if "uv sync" in block]
+    variables = {"HOME": str(tmp_path)}
+    environment = None
+    for line in setup.splitlines():
+        args = [Template(word).substitute(variables) for word in shlex.split(line)]
+        if len(args) == 1:
+            name, value = args[0].split("=", 1)
+            variables[name] = value
+        elif args[0] == "source":
+            assert environment is not None
+            assert Path(args[1]) == environment / "bin/activate"
+            break
+        else:
+            assert args[1:3] == ["uv", "sync"] and "--frozen" in args
+            name, value = args[0].split("=", 1)
+            assert name == "UV_PROJECT_ENVIRONMENT" and value
+            environment = Path(value).resolve()
+            assert environment.is_relative_to(tmp_path) and environment != tmp_path
+            assert versions == {args[args.index("--python") + 1]}
+            extra = args[args.index("--extra") + 1]
+            project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+            assert extra == "deepgenome-eval" and extra in project["optional-dependencies"]
+    else:
+        pytest.fail("Activate the dedicated evaluation environment after preparing it")
+
+
+def guide_requests(path):
     from scripts.reproduce_cli import parse_request
 
-    document = (ROOT / "README.md").read_text()
     manifest = yaml.safe_load((ROOT / "reproduce.manifest.yaml").read_text())
-    commands = [line for line in document.splitlines() if line.startswith("./reproduce.sh ")]
-    assert len(commands) == 5
-    parsed = [parse_request(shlex.split(line)[1:], manifest) for line in commands]
-    assert [item.command for item in parsed] == ["list", "validate", "run", "run", "probe"]
-    assert 'source .venv/bin/activate' in document
-    assert './reproduce.sh --check' not in document
+    return [
+        parse_request(args[1:], manifest)
+        for args in bash_lines(path.read_text()) if args[0] == "./reproduce.sh"
+    ]
+
+
+def test_root_guide_covers_inspection_complete_fig2_and_all_figures():
+    requests = guide_requests(ROOT / "README.md")
+    assert {"list", "validate", "probe"} <= {request.command for request in requests}
+    runs = [request for request in requests if request.command == "run"]
+    assert any(request.target_ids is None for request in runs)
+    assert any(set(request.target_ids or []) == {"fig-2", "fig-2def"} for request in runs)
+
+
+@pytest.mark.parametrize(("directory", "targets"), [
+    ("Fig. 2", {"fig-2", "fig-2def"}),
+    ("Supplementary Fig. 12-15/PhytoBench-Gene-for_plot", {"fig-2def", "supp-12-15"}),
+    ("Supplementary Fig. 19", {"supp-19"}),
+])
+def test_figure_guides_link_setup_and_select_their_own_targets(directory, targets):
+    guide = ROOT / directory / "README.md"
+    assert "#reference-environment" in guide.read_text()
+    assert not any(args[:2] == ["uv", "sync"] for args in bash_lines(guide.read_text()))
+    requests = guide_requests(guide)
+    assert requests
+    for request in requests:
+        assert request.command == "run"
+        assert {target["id"] for target in request.targets} == targets
 
 
 def test_ranking_dictionary_tracks_exact_serialized_fields_and_keys():
@@ -78,4 +150,6 @@ def test_documented_evaluation_help_works_without_runtime_or_input(tmp_path, scr
     )
     assert result.returncode == 0, result.stderr
     assert "--input" in result.stdout and "--output-dir" in result.stdout
+    assert ".xlsx" in result.stdout and ".csv" in result.stdout
+    assert not re.search(r"\.xls\b", result.stdout)
     assert list(tmp_path.iterdir()) == []

@@ -2,8 +2,10 @@ import ast
 import asyncio
 import hashlib
 import json
+import os
 import re
 import shlex
+import subprocess
 import zipfile
 from itertools import permutations
 from pathlib import Path
@@ -1197,45 +1199,191 @@ def test_deepgenome_manifest_probes_canonical_notebooks() -> None:
     }
 
 
-def test_readme_documents_deepgenome_scoring_contract() -> None:
-    readme = (EVAL_DIR / "README.md").read_text(encoding="utf-8")
-    normalized = " ".join(readme.split())
-    for text in [
-        "score_hallucination.ipynb",
-        "score_plackett_luce.ipynb",
-        "uv sync --frozen --extra deepgenome-eval",
-        "mean_directional_contradiction_ratio",
-        "high_contradiction_gene_fraction",
-        "cross-response inconsistency",
-        "DEEPGENOME_SCORE_TSV",
-        "fails before constructing the judge client",
-    ]:
-        assert text in normalized
+def module_examples(guide: str, module: str):
+    """Parse only the documented command line. Never run a README as a shell script."""
+    for block in re.findall(r"```bash\n(.*?)```", guide, re.DOTALL):
+        for line in block.replace("\\\n", " ").splitlines():
+            words = shlex.split(line, comments=True)
+            if module not in words:
+                continue
+            index = words.index(module)
+            assert words[index - 2:index] == ["python", "-m"]
+            settings = dict(word.split("=", 1) for word in words[:index - 2])
+            yield block, settings, words[index + 1:]
 
-    output_dir = "/tmp/deepgenome-notebook-runs"
-    assert "--inplace" not in readme
-    assert readme.count(f"mkdir -p {output_dir}") == 3
-    assert readme.count(f"--output-dir={output_dir}") == 3
-    for notebook_name in [
-        "score_hallucination.ipynb",
-        "score_plackett_luce.ipynb",
-    ]:
-        assert f"{output_dir}/{notebook_name}" in readme
+
+def temporary_output_template(block: str, output: str) -> str:
+    """Resolve the output variable to its mktemp template, without shell expansion."""
+    variable = re.fullmatch(r"\$([A-Za-z_]\w*)", output)
+    assert variable, f"Expected an independent output directory, got {output}"
+    setup = block.split(output, 1)[0]
+    assignment = re.search(
+        rf"^{variable[1]}=\$\(mktemp -d(?: ([\w/.-]+))?\) &&$", setup, re.MULTILINE,
+    )
+    assert assignment, f"No fresh directory allocated for {output}"
+    if assignment[1]:
+        parent = str(Path(assignment[1]).parent)
+        assert ["mkdir", "-p", parent] in [
+            shlex.split(line.removesuffix("&&"))
+            for line in setup[:assignment.start()].splitlines()
+        ], f"Create {parent} before calling mktemp"
+    return assignment[1] or ""
+
+
+@pytest.fixture
+def clean_evaluation_env(monkeypatch):
+    for name in list(os.environ):
+        if name.startswith("DEEPGENOME_"):
+            monkeypatch.delenv(name)
+    monkeypatch.chdir(ROOT)
+
+
+def test_readme_notebook_commands_keep_executed_copies_separate():
+    from nbconvert.nbconvertapp import NbConvertApp
+
+    guide = (EVAL_DIR / "README.md").read_text()
+    notebooks = set()
+    for block, _, arguments in module_examples(guide, "nbconvert"):
+        app = NbConvertApp()
+        app.parse_command_line(arguments)
+        assert "--inplace" not in arguments
+        assert app.export_format == "notebook" and app.config.ExecutePreprocessor.enabled
+        assert temporary_output_template(block, app.config.FilesWriter.build_directory) == ""
+        [source] = app.extra_args
+        notebooks.add(ROOT / source)
+    assert notebooks == {PL_NOTEBOOK, HALLUCINATION_NOTEBOOK}
+
+
+def test_readme_pl_preview_limits_bootstrap_and_uses_public_data(clean_evaluation_env, monkeypatch):
+    guide = (EVAL_DIR / "README.md").read_text()
+    examples = [
+        env for _, env, args in module_examples(guide, "nbconvert")
+        if args[-1] == str(PL_NOTEBOOK.relative_to(ROOT))
+    ]
+    assert examples
+    for settings in examples:
+        # An inherited private configuration must not affect the public example.
+        monkeypatch.setenv("DEEPGENOME_BOOTSTRAP_REPLICATES", "10000")
+        for key in ("DEEPGENOME_SCORE_TSV", "DEEPGENOME_EXPERT_METADATA", "DEEPGENOME_EXPORT_DIR"):
+            monkeypatch.setenv(key, "unintended-private-path")
+        for key, value in settings.items():
+            monkeypatch.setenv(key, value)
+        ns = execute_tagged_source(PL_NOTEBOOK, "plackett-luce-core")
+        exec(code_cell_source(PL_NOTEBOOK, "pl-config"), ns)
+        assert ns["BOOTSTRAP_CONFIG"].successful_replicates == 100
+        assert ns["EXPERT_METADATA"] is None and ns["EXPORT_DIR"] is None
+        assert ns["SCORE_TSV"] == EVAL_DIR / "supplementary/Supplementary_Data_Expert_Rankings.tsv"
+        exec(code_cell_source(PL_NOTEBOOK, "pl-public-validation"), ns)
+        assert len(ns["benchmark_rankings"]) == 600
+
+
+def test_readme_settings_belong_to_the_notebook_configuration():
+    guide = (EVAL_DIR / "README.md").read_text()
+    config_cells = [
+        code_cell_source(PL_NOTEBOOK, "pl-config"),
+        code_cell_source(HALLUCINATION_NOTEBOOK, "hallucination-config"),
+    ]
+    readers = {"os.getenv", "optional_path", "configured_path", "configured_positive_integer"}
+    supported = {
+        node.args[0].value
+        for source in config_cells for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant)
+        and ast.unparse(node.func) in readers
+    }
+    assert set(re.findall(r"\bDEEPGENOME_[A-Z_]+\b", guide)) <= supported
+
+
+@pytest.mark.parametrize("live", [False, True], ids=["offline", "live-preflight"])
+def test_readme_judging_modes_are_explicit_and_complete(
+    clean_evaluation_env, monkeypatch, tmp_path, live,
+):
+    guide = (EVAL_DIR / "README.md").read_text()
+    heading = "Run a new live evaluation" if live else "Aggregate recorded judgment logs"
+    section = guide.split("### " + heading, 1)[1].split("\n### ", 1)[0]
+    [(block, settings, arguments)] = module_examples(section, "nbconvert")
+    assert ROOT / arguments[-1] == HALLUCINATION_NOTEBOOK
+    # A previous evaluation in the same shell may have set the opposite mode.
+    monkeypatch.setenv("DEEPGENOME_RUN_LIVE_JUDGING", "0" if live else "1")
+    monkeypatch.setenv("DEEPGENOME_MODEL_IDS", "claude")
+    if live:
+        template = temporary_output_template(block, settings["DEEPGENOME_JUDGMENT_DIR"])
+        assert template.startswith("/absolute/path/to/private/") and template.endswith("XXX")
+        assert ".." not in Path(template).parts
+        local_template = Path(template.replace("/absolute/path/to", str(tmp_path)))
+        local_template.parent.mkdir(parents=True)
+        settings["DEEPGENOME_JUDGMENT_DIR"] = subprocess.check_output(
+            ["mktemp", "-d", str(local_template)], text=True,
+        ).strip()
+    for key, value in settings.items():
+        if key == "DEEPGENOME_API_KEY":
+            assert value.startswith("${DEEPGENOME_API_KEY:?")
+            value = "test-only-key"
+        monkeypatch.setenv(key, value.replace("/absolute/path/to", str(tmp_path)))
+
+    ns = {}
+    exec(code_cell_source(HALLUCINATION_NOTEBOOK, "hallucination-config"), ns)
+    exec(code_cell_source(HALLUCINATION_NOTEBOOK, "hallucination-inputs"), ns)
+    assert ns["RUN_LIVE_JUDGING"] is live
+    assert ns["MODEL_IDS"] == ns["parse_model_ids"](None)
+    if not live:
+        assert ns["JUDGMENT_DIR"] and ns["JUDGMENT_DIR"].is_relative_to(tmp_path)
+        assert ns["API_KEY"] is None
+        return
+
+    for name in ("QUERY_WORKBOOK", "RESPONSE_ARCHIVE", "RESPONSE_ROOT"):
+        path = ns[name]
+        if path is None:
+            continue  # Let the notebook identify missing settings.
+        assert path.is_relative_to(tmp_path)
+        if name in {"QUERY_WORKBOOK", "RESPONSE_ARCHIVE"}:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        else:
+            path.mkdir(parents=True)
+    core = execute_tagged_source(HALLUCINATION_NOTEBOOK, "hallucination-core")
+    core["validate_live_configuration"](
+        query_workbook=ns["QUERY_WORKBOOK"], response_root=ns["RESPONSE_ROOT"],
+        response_archive=ns["RESPONSE_ARCHIVE"], judgment_dir=ns["JUDGMENT_DIR"],
+        api_base_url=ns["API_BASE_URL"], api_key=ns["API_KEY"], judge_model=ns["JUDGE_MODEL"],
+        model_ids=ns["MODEL_IDS"], punkt_tab_available=True,
+    )
+
+
+def test_readme_gene_metric_replay_matches_frozen_settings(clean_evaluation_env, monkeypatch):
+    from scripts import freeze_fig2_gene_metrics as metrics
+
+    figure = ROOT / "Fig. 2"
+    guide = (figure / "README.md").read_text()
+    modes = set()
+    for _, settings, arguments in module_examples(guide, "scripts.freeze_fig2_gene_metrics"):
+        args = metrics._parse_args(arguments)
+        modes.add(args.validate_only)
+        assert args.gene_categories.is_file()
+        assert "DEEPGENOME_API_KEY" not in settings
+        if args.validate_only:
+            assert not settings and args.figure_dir is None and args.frozen_dir is None
+            continue
+        assert args.judgment_dir and ROOT / args.hallucination_notebook == HALLUCINATION_NOTEBOOK
+        assert ROOT / args.figure_dir == figure
+        assert ROOT / args.frozen_dir == figure / "PhytoBench-Gene-metrics-for_plot"
+        for key, value in settings.items():
+            monkeypatch.setenv(key, value)
+        provenance = args.frozen_dir / "PhytoBench-Gene-Claude-metrics-provenance.json"
+        recorded = json.loads(provenance.read_text())["judge"]
+        core = metrics.load_hallucination_core(args.hallucination_notebook)
+        actual = metrics._expected_judge_settings(core)
+        assert actual | {"prompt_sha256": core["JUDGE_PROMPT_SHA256"]} == recorded
+    assert modes == {False, True}
 
 
 def test_readme_public_recomputation_example_uses_the_actual_parser(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
     from scripts import recompute_deepgenome_rankings as recompute_module
 
     guide = (ROOT / "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md").read_text()
-    commands = [
-        block for block in re.findall(r"```bash\n(.*?)```", guide, re.DOTALL)
-        if "python -m scripts.recompute_deepgenome_rankings" in block
-    ]
-    assert len(commands) == 1
-    tokens = shlex.split(commands[0].replace("\\\n", " "))
-    arguments = tokens[tokens.index("scripts.recompute_deepgenome_rankings") + 1:]
+    [(block, settings, arguments)] = module_examples(guide, "scripts.recompute_deepgenome_rankings")
+    assert not settings
     observed = []
 
     def capture_arguments(args):
@@ -1250,7 +1398,20 @@ def test_readme_public_recomputation_example_uses_the_actual_parser(
     assert (ROOT / args.score_tsv).is_file()
     assert (ROOT / args.gene_categories).is_file()
     assert (ROOT / args.reference_dir).is_dir()
-    assert args.output_dir == Path("local_exports/ranking-recomputation/preview-001")
+    template = Path(temporary_output_template(block, str(args.output_dir)))
+    assert ROOT / template.parent == recompute_module.LOCAL_RUN_ROOT
+    assert template.name.endswith("XXX")
+    inputs = (ROOT / args.score_tsv, ROOT / args.gene_categories, ROOT / args.reference_dir)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(recompute_module, "ROOT", tmp_path)
+    monkeypatch.setattr(recompute_module, "LOCAL_RUN_ROOT", tmp_path / template.parent)
+    template.parent.mkdir(parents=True)
+    first = Path(subprocess.check_output(["mktemp", "-d", str(template)], text=True).strip())
+    (first / "existing.tsv").touch()
+    second = Path(subprocess.check_output(["mktemp", "-d", str(template)], text=True).strip())
+    assert recompute_module.preflight_output(second, inputs) == second.resolve()
+    with pytest.raises(ValueError, match="new or empty"):
+        recompute_module.preflight_output(first, inputs)
 
 
 def test_readme_guides_preserve_public_private_and_figure_boundaries() -> None:
@@ -1258,7 +1419,7 @@ def test_readme_guides_preserve_public_private_and_figure_boundaries() -> None:
     figures = " ".join((ROOT / "Fig. 2/README.md").read_text().split())
     ranking = " ".join((ROOT / "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md").read_text().split())
 
-    assert "11 numerical and assignment" in evaluation
+    assert "11 numerical and assignment" in ranking
     assert "Public recomputation cannot reconstruct individual demographics" in evaluation
     assert "freeze_fig2_core_metrics" not in evaluation
     assert "freeze_fig2_core_metrics" in figures
@@ -1274,30 +1435,12 @@ def test_readme_guides_preserve_public_private_and_figure_boundaries() -> None:
     assert "Individual model responses and hallucination-judgment logs are not inputs" in ranking
 
 
-@pytest.mark.parametrize("relative_path, target_ids", [
-    ("Fig. 2/README.md", ["fig-2", "fig-2def"]),
-    ("Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md", ["fig-2def", "supp-12-15"]),
-])
-def test_readme_figure_examples_use_the_actual_parser(relative_path, target_ids):
-    from scripts.reproduce_cli import parse_request
-
-    guide = (ROOT / relative_path).read_text()
-    examples = [
-        block for block in re.findall(r"```bash\n(.*?)```", guide, re.DOTALL)
-        if "./reproduce.sh " in block
-    ]
-    assert len(examples) == 1
-    lines = examples[0].splitlines()
-    assert lines[:2] == ["uv sync --frozen", "source .venv/bin/activate"]
-    commands = [line for line in lines if line.startswith("./reproduce.sh ")]
-    assert len(commands) == 1
-    manifest = yaml.safe_load((ROOT / "reproduce.manifest.yaml").read_text())
-    request = parse_request(shlex.split(commands[0])[1:], manifest)
-    assert request.command == "run"
-    assert [target["id"] for target in request.targets] == target_ids
-
-
 @pytest.mark.parametrize("relative_path", [
+    "README.md",
+    "AnalystAgent Evaluation/README.md",
+    "DataAgent Evaluation/README.md",
+    "Knowledge&ReviewAgent Evaluation/README.md",
+    "Supplementary Fig. 19/README.md",
     "DeepGenomeAgent Evaluation/README.md",
     "Fig. 2/README.md",
     "Supplementary Fig. 12-15/PhytoBench-Gene-for_plot/README.md",
@@ -1310,8 +1453,8 @@ def test_readme_data_and_evaluation_links_resolve(relative_path: str) -> None:
     assert links
     for angled, plain in links:
         target, _, fragment = (angled or plain).partition("#")
-        if target and not target.startswith(("https://", "http://")):
-            destination = (path.parent / target).resolve()
+        if not target.startswith(("https://", "http://")):
+            destination = (path.parent / target).resolve() if target else path
             assert destination.exists(), f"Broken link in {relative_path}: {target}"
             if fragment:
                 headings = re.findall(r"^#+ (.+)$", destination.read_text(), re.MULTILINE)
