@@ -127,13 +127,20 @@ def _white_overflow(page) -> bool:
     return graphics == {"/ca": 1, "/BM": "/Normal"}
 
 
-def prepare_artifact(path: Path) -> dict[str, Any]:
+_WHITE_OVERFLOW_PDFS = frozenset({
+    "Fig. 2/output/fig.2b.phytobench-data.bar.pdf",
+    "Supplementary Fig. 17/output/supplementary_fig.17a.model.paperbench-mp.line.pdf",
+    "Supplementary Fig. 17/output/supplementary_fig.17b.model.paperbench-as.line.pdf",
+    "Supplementary Fig. 17/output/supplementary_fig.17c.model.paperbench-cr.line.pdf",
+    "Supplementary Fig. 17/output/supplementary_fig.17d.model.paperbench-ng.line.pdf",
+    "Supplementary Fig. 17/output/supplementary_fig.17e.model.paperbench-pc.line.pdf",
+})
+
+
+def prepare_artifact(work_root: Path, rel: str) -> dict[str, Any]:
     """Normalize known white overflow pages in the private run before hashing."""
-    known = path.match("Fig. 2/output/fig.2b.phytobench-data.bar.pdf") or any(
-        path.match(f"Supplementary Fig. 17/output/supplementary_fig.17{panel}.model.paperbench-{task}.line.pdf")
-        for panel, task in zip("abcde", ("mp", "as", "cr", "ng", "pc"), strict=True)
-    )
-    if known and path.is_file() and not path.is_symlink():
+    path = _artifact_path(work_root, rel)
+    if rel in _WHITE_OVERFLOW_PDFS and path.is_file() and not path.is_symlink():
         try:
             reader = PdfReader(path, strict=True)
             if (not reader.is_encrypted and len(reader.pages) == 2
@@ -512,7 +519,7 @@ def run_targets(manifest: dict[str, Any], repo_root: Path, *,
                 for record in members:
                     record["reason_code"] = "timeout" if outcome.timed_out else "execution_failed"
                 continue
-            artifacts = {rel: prepare_artifact(_artifact_path(work_root, rel)) for rel in unit.artifacts}
+            artifacts = {rel: prepare_artifact(work_root, rel) for rel in unit.artifacts}
             publication = publish_unit(unit, root, work_root, run_dir, inputs, destinations, artifacts)
             for target, record in zip(unit.targets, members, strict=True):
                 record.update(publication_status=publication,
