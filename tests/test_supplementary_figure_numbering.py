@@ -1,7 +1,12 @@
+import shutil
 from pathlib import Path
 
 import nbformat
+import pytest
 import yaml
+from pypdf import PdfReader
+
+from scripts.reproduce_execution import run_targets
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -145,6 +150,30 @@ def test_notebook_sources_and_outputs_use_revision_c_numbers() -> None:
     ).read_text(encoding="utf-8")
     assert "supplementary_fig.8c.pdf" in eight_c
     assert "GeneTuring" not in eight_c
+
+
+@pytest.mark.parametrize(("number", "markers"), [
+    pytest.param(21, ("GeneTuring", "GeneGPT", "Gene alias", "Gene SNP association"), id="SF21-GeneTuring"),
+    pytest.param(22, (
+        "Accuracy (%)", "Phyto-Chat (Knowledge Agent)", "Phyto-Reasoner (Knowledge Agent)",
+        "70.7%", "72.4%",
+    ), id="SF22-BixBench"),
+])
+def test_supplementary_pdf_shows_the_assigned_benchmark(tmp_path, number, markers):
+    manifest = yaml.safe_load((ROOT / "reproduce.manifest.yaml").read_text())
+    target = next(t for t in manifest["targets"] if t["id"] == f"supp-{number}")
+    source = Path(target["path"])
+    (tmp_path / source.parent).mkdir(parents=True)
+    shutil.copyfile(ROOT / source, tmp_path / source)
+
+    result = run_targets({"version": manifest["version"], "targets": [target]}, tmp_path)
+    assert result.exit_code == 0, result.summary["targets"]
+    pdf = tmp_path / source.parent / "output" / f"supplementary_fig.{number}.pdf"
+    page, = PdfReader(pdf, strict=True).pages
+    # PDF text extraction can insert spaces between kerned letters.
+    text = "".join(page.extract_text().split())
+    for marker in markers:
+        assert "".join(marker.split()) in text, marker
 
 
 def test_edf5d_saves_its_populated_figure_before_inline_show() -> None:
