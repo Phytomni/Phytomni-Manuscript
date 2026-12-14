@@ -309,7 +309,7 @@ def parse_args() -> argparse.Namespace:
         description="Evaluate ID benchmark gene-name answers with species-aware alias matching.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument("--input", required=True, type=Path, help="Input .xlsx/.xls/.csv file.")
+    parser.add_argument("--input", required=True, type=Path, help="Input .xlsx or .csv file.")
     parser.add_argument("--output-dir", required=True, type=Path, help="Directory for output tables and plots.")
     parser.add_argument("--models", nargs="+", default=None, help="Model answer columns. Defaults to columns ending with __answer.")
     parser.add_argument("--answer-column", default="Answer", help="Gold pipe-separated answer column.")

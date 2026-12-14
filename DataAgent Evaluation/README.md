@@ -1,13 +1,32 @@
 # DataAgent Evaluation
 
-This is an evaluation workflow, not a public figure-rendering target. Commands
-below use the repository root unless stated otherwise. See the
-[repository guide](../README.md) for figure reproduction.
+This is a private service evaluation. [Figure reproduction](../README.md)
+does not run it or require any credentials.
 
-`DataAgent Evaluation/` is a rewrite → NL2SQL pipeline for the Data agent. Scripts read `../data`, `../output`, `../result` by bare relative paths — run them from inside `DataAgent Evaluation/src/`: `exp_rewrite.py` rewrites questions from `../data/PhytoBench-Data.xlsx` into `../output/`, then `exp_nl2sql.py` runs those through an NL2SQL service into `../result/`. Beyond the figure environment it requires:
+## Before using private services
 
-- **`langchain`, `openai`, `httpx`, `tqdm`, `pyyaml`, `requests`** — the base figure environment is not a complete runtime for these services; install and validate evaluator dependencies separately. `pyyaml` is also a base plotting dependency.
-- **A `prompt_template.yaml` in `src/`** — not shipped in the repo; `rewrite.py` loads it at import time, so the scripts fail immediately without it. Supply your own.
-- **Private backends** — LLM endpoint, IAM token service, NL2SQL service URL, and RAG knowledge-search URL are `Change_to_your_*` / `change_to_your_*` placeholders you must fill in (`src/model/config.py`, `src/utils.py`, `src/exp_nl2sql.py`, `src/rag/rag_run.py`, etc.).
+Use a private copy outside version control and a separate evaluation environment.
+The scripts contain placeholders in tracked source files, including
+`src/model/config.py`, `src/utils.py` and `src/exp_nl2sql.py`. They do not
+provide a complete environment-variable configuration. Never put real credentials
+in tracked files. Some clients disable TLS certificate verification; restore
+certificate verification in the private deployment before sending credentials
+or data.
 
-The `output/` and `result/` directories it creates are gitignored.
+## Default workflow
+
+- Prepare the workbook, `langchain`, `openai`, `httpx`, `tqdm`, `pyyaml` and
+  `requests` in addition to the Python dependencies used for figures.
+- Supply the missing `src/prompt_template.yaml`. Both entry points import
+  `rewrite.py`, which reads the file immediately. Each of the top-level keys
+  `Optimized` and `Raw` must contain a `no-rag` Jinja2 template accepting
+  `question`. The original prompts are not distributed.
+- Configure the LLM, IAM token service, NL2SQL service, workspace and subject
+  in the private deployment. Both entry points set `with_rag = False`.
+  Only a retrieval-enabled evaluation needs the knowledge-search endpoint
+  and `with-rag` templates accepting `question` and `rag_info`.
+
+Run from **`DataAgent Evaluation/src/`**. First, `exp_rewrite.py` reads
+`Sheet1` of `../data/PhytoBench-Data.xlsx` and writes rewrites to `../output/`.
+Then `exp_nl2sql.py` submits those rewrites and saves results to `../result/`.
+Keep the prompts, outputs and service configuration private.

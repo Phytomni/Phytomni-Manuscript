@@ -1,17 +1,23 @@
 # AnalystAgent Evaluation
 
-This is an evaluation workflow, not a public figure-rendering target. Commands
-below use the repository root unless stated otherwise. See the
-[repository guide](../README.md) for figure reproduction.
+This is an evaluation workflow, not a public figure-rendering target. See the
+[repository guide](../README.md) to reproduce figures without running the agent.
 
-`AnalystAgent Evaluation/evaluation_scripts.ipynb` benchmarks the Phytomni analyst agent over 10 bioinformatics tasks and writes JSON run-logs to `submit_log/` (no PDF/PNG). Beyond the figure environment it requires:
+`evaluation_scripts.ipynb` submits 10 bioinformatics tasks to the Phytomni
+analyst agent and writes JSON logs, not figures. Prepare a separate evaluation
+environment and select its Python kernel in Jupyter. It requires:
 
 - **`mcp_server_phytomni`** — install from the public
   [Phytomni-Bot repository](https://github.com/Phytomni/Phytomni-Bot) by
   following its Quick Start instructions. The package is separate from this
   figure repository and its manifests.
-- **`huggingface_hub`** — `pip install huggingface_hub`. On first run the notebook auto-downloads benchmark data from <https://huggingface.co/datasets/Phytomni/PhytoBench-Analysis> into `AnalystAgent Evaluation/PhytoBench-Analysis/`.
+- **`huggingface_hub`** — install with `python -m pip install huggingface_hub`
+  using the evaluation kernel's interpreter.
 - **A configured Phytomni-Bot backend** to which the notebook submits tasks
   through `retrieve_plan_submit`.
 
-Downloaded data and `submit_log/` are gitignored.
+Before running, check that the kernel's working directory is
+`AnalystAgent Evaluation/`, even if Jupyter was launched from the repository
+root. The notebook downloads the [benchmark](https://huggingface.co/datasets/Phytomni/PhytoBench-Analysis)
+to `./PhytoBench-Analysis/` if absent and writes to `./submit_log/`.
+Git ignores these paths under the evaluation directory, not at the repository root.

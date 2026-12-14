@@ -4,8 +4,15 @@ This is an evaluation workflow, not a public figure-rendering target. Commands
 below use the repository root unless stated otherwise. See the
 [repository guide](../README.md) for figure reproduction.
 
-`Knowledge&ReviewAgent Evaluation/` contains CLI evaluators (`evaluation_id.py`, `evaluation_trace.py`) for gene-ID and trace-QA benchmarks. Both require a **`--input` dataset** (`.xlsx`/`.csv`) that is **not shipped in this repo** — supply your own benchmark file. They use pandas/matplotlib (available in the figure Python env) but cannot produce manuscript figures without your input data and model outputs.
+Supply a benchmark with reference answers and model outputs. The input files
+are not distributed. Use `.xlsx` or `.csv`; convert legacy `.xls` files first.
+All three evaluators require `--input` and `--output-dir`.
 
+| Evaluator | Benchmark | `--models` |
+|---|---|---|
+| `evaluation_id.py` | Gene identification | Optional; defaults to columns ending in `__answer` |
+| `evaluation_trace.py` | Trace QA | Required; list one or more answer columns |
+| `evaluation_review.py` | Review QA | Required; list one or more answer columns |
 
 ## Review and trace metrics
 
@@ -17,7 +24,8 @@ trace-QA answers. Input columns are selected explicitly through `--models`,
 `--reference-column` (default `answer`), and `--id-column` (default `ID`).
 Neither evaluator generates missing benchmark answers.
 
-Beyond the base figure environment, these neural evaluators require `nltk`,
+Use a separate evaluation environment. Beyond the figure dependencies,
+these neural evaluators require `nltk`,
 `regex`, `rouge`, `scikit-learn`, `tqdm`, `torch`, `transformers`, and `bert-score`.
 BLEURT additionally requires its package and a supplied checkpoint. These are
 not automatically installed by figure reproduction. The DeepGenome extra
