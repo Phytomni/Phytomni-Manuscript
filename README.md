@@ -23,8 +23,9 @@ README matrix. Neither checks the runtime, verifies scientific results or
 executes notebooks.
 
 Choose **one** of the following runs. The first renders the complete Fig. 2
-panel set using Python. The second renders all available figures and also
-requires the prepared R library and `R_LIBS_USER`.
+panel set using Python. The second renders all available figures. Run it in
+the same shell as the [R library setup](#locked-r-library) and
+[R runtime checks](#r-runtime-checks).
 
 ```bash
 ./reproduce.sh run --target fig-2 --target fig-2def --timeout 600
@@ -65,6 +66,8 @@ python -m scripts.recompute_deepgenome_rankings --help
 
 The guide provides the complete command, fixed seed, input paths, comparison
 rules, and independent `local_exports/ranking-recomputation/<run-id>/` destination.
+For comparisons sensitive to rounding, use the [CI numerical settings](#python-ranking-checks):
+replace the pytest line inside the parentheses with the guide's preview commands.
 Preview intervals are provisional. A 10,000-replicate run is an explicit,
 potentially lengthy calculation, never part of normal figure reproduction.
 Even a full comparison cannot overwrite the publication automatically.
@@ -113,20 +116,35 @@ runner uses the activated interpreter and does not synchronize packages, install
 R dependencies, or fall back to another Python. For Python-only reproduction,
 select Python targets from `list`; all-figure execution also requires R.
 
-With R 4.3.3 and its system build dependencies installed, prepare the locked R
-library explicitly. The [CI workflow](.github/workflows/reproduce.yml) lists the
-Linux system packages and verifies every DESCRIPTION version plus the recorded
-ggradar Git commit.
+### Locked R library
+
+Install R 4.3.3 and the Linux system packages listed in the
+[CI workflow](.github/workflows/reproduce.yml). From the repository root, run
+this block in Bash. Activating `renv` changes the library inside R, not in the
+calling shell. Capture the actual project library, keeping restore messages
+separate from the path, and export it only if the restore succeeds.
 
 ```bash
 export R_PROFILE_USER=/dev/null
-export R_LIBS_USER="$PWD/renv/library/R-4.3/x86_64-pc-linux-gnu"
-Rscript --vanilla -e 'source("renv/activate.R"); renv::restore(library=Sys.getenv("R_LIBS_USER"), lockfile="renv.lock", strict=TRUE, prompt=FALSE)'
+unset R_LIBS_USER
+r_library=$(RENV_PROJECT="$PWD" Rscript --vanilla - <<'RS'
+sink(stderr())
+source("renv/activate.R")
+library_path <- normalizePath(renv::paths$library(), mustWork=TRUE)
+stopifnot(normalizePath(.libPaths()[1], mustWork=TRUE) == library_path)
+renv::restore(library=library_path, lockfile="renv.lock", strict=TRUE, prompt=FALSE)
+sink()
+cat(library_path)
+RS
+) && test -d "$r_library" && export R_LIBS_USER="$r_library"
 ```
 
-Restore failure is a failure, not a reason to silently use another library.
+If setup fails, stop rather than switching libraries. Run the
+[R runtime checks](#r-runtime-checks) before rendering. Repeat setup in a new shell.
 The runner creates run-local Python/R kernels, binds the explicit R library,
 disables user/site configuration, and does not require global kernel registration.
+
+### Other ways to inspect figures
 
 `conda env create -f environment.yml` is a convenience installation, not a
 replacement for the locked setup. It does not specify all test and R packages
@@ -196,10 +214,34 @@ instead of overwriting the edit during rollback. Publication is not a global
 multi-file crash-atomic transaction. Clean up only completed run directories after
 checking their reports and backups; never delete another active run's work.
 
-Run the public fast gate and, after R preparation, the required R runtime checks:
+### Python ranking checks
+
+The public Python tests include precise ranking comparisons. Even with locked
+packages, different CPU kernels and thread counts can change floating-point
+rounding. To match CI, run the following in Bash with the Python environment
+active. The settings apply only inside the parentheses; rendering frozen figures
+does not require them.
 
 ```bash
-python -m pytest tests/ -m 'not r_runtime' -q
+(
+  if [[ $(uname -m) != x86_64 ]] || ! grep -qw avx2 /proc/cpuinfo || ! grep -qw fma /proc/cpuinfo; then
+    echo "The CI numerical settings require Linux x86-64 with AVX2 and FMA." >&2
+    exit 1
+  fi
+  export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+  export OPENBLAS_CORETYPE=Haswell
+  export NPY_DISABLE_CPU_FEATURES=X86_V4,AVX512_ICL,AVX512_SPR
+  python -m pytest tests/ -m 'not r_runtime' -q
+)
+```
+
+### R runtime checks
+
+In the shell with the [locked R library](#locked-r-library), verify the R
+version, every locked package version, the `ggradar` Git commit and the library
+used by both notebooks and standalone R scripts:
+
+```bash
 python -m pytest tests/ -m r_runtime -q
 ```
 
