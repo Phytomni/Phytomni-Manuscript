@@ -83,7 +83,9 @@ jobs:
         run: |
           Rscript --vanilla - <<'RS'
           source("renv/activate.R")
-          library_path <- Sys.getenv("R_LIBS_USER")
+          library_path <- normalizePath(renv::paths$library(), mustWork=TRUE)
+          stopifnot(normalizePath(.libPaths()[1], mustWork=TRUE) == library_path)
+          message("Restoring R packages in ", library_path)
           renv::restore(library=library_path, lockfile="renv.lock", strict=TRUE, prompt=FALSE)
           locked <- renv::lockfile_read("renv.lock")
           stopifnot(as.character(getRversion()) == locked$R$Version)
@@ -93,12 +95,15 @@ jobs:
           }
           stopifnot(identical(packageDescription("ggradar", lib.loc=library_path)$RemoteSha,
                               locked$Packages$ggradar$RemoteSha))
+          # setup-r exports a temporary library; renv activation only changes this R process.
+          cat("R_LIBS_USER=", library_path, "\n", sep="", file=Sys.getenv("GITHUB_ENV"), append=TRUE)
           RS
           fc-match Arial
           fc-match 'DejaVu Sans'
       - name: Check actual R runtime and reproduce all public figures
         run: |
           source .venv/bin/activate
+          echo "Testing and rendering with R library: $R_LIBS_USER"
           python -m pytest tests/ -m r_runtime -q
           ./reproduce.sh run --timeout 600
       - uses: actions/upload-artifact@v4
