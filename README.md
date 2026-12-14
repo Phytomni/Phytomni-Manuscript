@@ -83,8 +83,8 @@ prerequisites without executing an evaluator:
 ./reproduce.sh probe --target eval-expert
 ```
 
-This diagnostic **returns exit code 1 by design**. Both `eval-expert` and
-`eval-knowledge` declare manual prerequisites (`note_requires`) that the
+This diagnostic **returns exit code 1 by design**. The `eval-expert`,
+`eval-knowledge` and `eval-data` targets declare manual prerequisites (`note_requires`) that the
 probe cannot verify, even if the files exist. Do not use these probes as a
 pass/fail check for public reproduction or service health. Neither `run` nor
 `validate` invokes an evaluator. A controlled ranking update requires the
@@ -293,8 +293,9 @@ external Phytomni-Bot runtime, downloaded benchmark data and live agent backend.
 ### DataAgent Evaluation
 
 [DataAgent Evaluation/README.md](<DataAgent Evaluation/README.md>):
-rewrite/NL2SQL pipeline, absent prompt template, private service configuration
-and separate runtime dependencies.
+isolated offline tests for the rewrite/NL2SQL pipeline, local configuration
+checks and separately authorized private services. The original prompt
+templates and service credentials are not distributed.
 
 ### Knowledge&ReviewAgent Evaluation
 

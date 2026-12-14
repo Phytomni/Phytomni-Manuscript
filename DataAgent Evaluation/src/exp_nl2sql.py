@@ -1,18 +1,12 @@
-import os.path
-import warnings
+"""Run NL2SQL using existing rewrite workbooks; no LLM or prompts needed."""
+
+from pathlib import Path
 
 import pandas as pd
 from tqdm import tqdm
 
-warnings.filterwarnings("ignore")
-
-from llm import FunctionModel
 from nl2sql import NL2SQLAgent
-from rewrite import Rewriter
-from utils import get_token
-
-PROXY = {"http:": None, "https": None}
-PROMPT_VERSIONS = ["Optimized", "Raw"]
+from utils import get_token, run_stage, settings
 
 
 def eval_nl2sql(data, nlsql_agent):
@@ -43,35 +37,24 @@ def eval_nl2sql(data, nlsql_agent):
     return data
 
 
-def eval_trial(data_name, model, with_rag, prompt_version):
-    token = get_token(PROXY)
-    if with_rag:
-        use_rag = "with-rag"
-    else:
-        use_rag = "no-rag"
+def evaluate(args):
+    config = settings("IAM_URL", "IAM_USERNAME", "IAM_PASSWORD", "IAM_DOMAIN", "IAM_PROJECT",
+                      "NL2SQL_URL", "WORKSPACE_ID", "SUBJECT_ID")
+    if args.check_config:
+        return
+    mode = "with-rag" if args.with_rag else "no-rag"
+    for version in ("Optimized", "Raw"):
+        data = pd.read_excel(Path("../output/Sheet1") / version / f"MODEL-rewrite-{mode}.xlsx")
+        agent = NL2SQLAgent(config, get_token(config))
+        result = eval_nl2sql(data, agent)
+        folder = Path("../result/Sheet1") / version
+        folder.mkdir(parents=True, exist_ok=True)
+        result.to_excel(folder / f"MODEL-{mode}-eval.xlsx", index=False)
 
-    print(f"Exp for {data_name} - {model.name} - {use_rag} - {prompt_version}")
 
-    rewritten_data = pd.read_excel(f"../output/{data_name}/{prompt_version}/{model.name}-rewrite-{use_rag}.xlsx")
-
-    workspace_id = "Change_to_your_workspace_id"
-    subject_id = "Change_to_your_subject_id"
-    nl2sql_url = "Change_to_your_nl2sql_url"
-
-    nl2sql_agent = NL2SQLAgent(workspace_id, subject_id, nl2sql_url, proxy=PROXY, token=token)
-    nl2sql_data = eval_nl2sql(rewritten_data, nl2sql_agent)
-    if not os.path.exists(f"../result/{data_name}/{prompt_version}/"):
-        os.makedirs(f"../result/{data_name}/{prompt_version}/")
-    nl2sql_data.to_excel(f"../result/{data_name}/{prompt_version}/{model.name}-{use_rag}-eval.xlsx", index=False)
+def main(argv=None):
+    return run_stage(argv, evaluate)
 
 
 if __name__ == "__main__":
-    sheet_names = ["Sheet1"]
-
-    models = (FunctionModel.MODEL,)
-
-    with_rag = False
-    for model in models:
-        for prompt_version in ["Optimized", "Raw"]:
-            for data_name in sheet_names:
-                eval_trial(data_name, model, with_rag, prompt_version)
+    raise SystemExit(main())

@@ -326,6 +326,20 @@ def test_run_probe_file_contains_fails_when_substring_present(tmp_path: Path):
     )
 
 
+def test_dataagent_private_services_remain_unverified_with_complete_local_files(tmp_path, monkeypatch):
+    import importlib.util
+
+    manifest = load_manifest(Path(__file__).resolve().parents[1] / "reproduce.manifest.yaml")
+    target = next(t for t in iter_targets(manifest, "eval") if t["id"] == "eval-data")
+    src = tmp_path / "DataAgent Evaluation/src"
+    (src / "model").mkdir(parents=True)
+    (src / "prompt_template.yaml").touch()
+    (src / "model/config.py").touch()
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: object())
+    reason = run_eval_probes(target, tmp_path)
+    assert reason and "--check-config" in reason
+
+
 def test_run_probe_note_requires_always_fails():
     reason = run_probe(
         {"type": "note_requires", "message": "CLI requires --input dataset not shipped in this repo"},

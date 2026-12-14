@@ -468,8 +468,9 @@ targets:
     status: run
     probes:
       - { type: file_exists, path: "DataAgent Evaluation/src/prompt_template.yaml" }
-      - { type: can_import, module: langchain }
-      - { type: file_contains_none, path: "DataAgent Evaluation/src/model/config.py", substring: "change_to_your_" }
+      - { type: can_import, module: langchain_core }
+      - { type: can_import, module: openai }
+      - { type: note_requires, message: "Private services not verified; run each stage with --check-config in its evaluation environment" }
 
   - id: eval-knowledge
     label: Knowledge&ReviewAgent Evaluation

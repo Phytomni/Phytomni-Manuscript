@@ -51,6 +51,12 @@ jobs:
           source .venv/bin/activate
           ./reproduce.sh validate
           python -m pytest tests/ -m 'not r_runtime' -q
+      - name: Test DataAgent offline with synthetic workbooks
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/dataagent-eval
+        run: |
+          uv sync --frozen --python 3.12.13 --extra dataagent-eval
+          "$UV_PROJECT_ENVIRONMENT/bin/python" -m pytest "DataAgent Evaluation/tests" -q
 
   figures:
     name: Locked reference environment and fresh figures

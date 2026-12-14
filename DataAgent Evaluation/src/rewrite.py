@@ -1,111 +1,48 @@
-import json
-import os.path
+"""Format trusted local prompts and retain the original 50-row checkpoints."""
+
+from pathlib import Path
 
 import pandas as pd
 import yaml
-from langchain import PromptTemplate
+from langchain_core.prompts import PromptTemplate
 from tqdm import tqdm
 
-from llm import FunctionModel, get_model_result_futures
+from model.config import fetch_content
 from rag.rag_run import get_rag
-
-TEMPLATE_FILE_PATH = "prompt_template.yaml"
-with open(TEMPLATE_FILE_PATH, "r", encoding="utf-8") as f:
-    TEMPLATES = yaml.safe_load(f)
+from utils import EvaluationError
 
 
-class Rewriter:
-    def __init__(
-        self,
-        data_name: str,
-        model: FunctionModel,
-        proxy,
-        with_rag: bool = False,
-        prompt_version: str = "Optimized",
-        parallel: bool = False,
-    ):
-        self.model_name = model.name
-        self.model_func = model.value
-        self.with_rag = with_rag
-        self.data_name = data_name
-        self.prompt_version = prompt_version
-        if self.with_rag:
-            self.template = PromptTemplate.from_template(
-                TEMPLATES.get(prompt_version).get("with-rag"), template_format="jinja2"
-            )
+def load_templates(mode):
+    required = {"question", "rag_info"} if mode == "with-rag" else {"question"}
+    try:
+        source = yaml.safe_load(Path("prompt_template.yaml").read_text(encoding="utf-8"))
+        templates = {}
+        for version in ("Optimized", "Raw"):
+            template = PromptTemplate.from_template(source[version][mode], template_format="jinja2")
+            if set(template.input_variables) != required:
+                raise ValueError
+            templates[version] = template
+        return templates
+    except Exception:
+        raise EvaluationError(f"Check prompt_template.yaml: Optimized and Raw require valid {mode} templates.") from None
+
+
+def rewrite(data, template, client, config, folder, mode):
+    temp = folder / "temp"
+    temp.mkdir(parents=True, exist_ok=True)
+    chunks = []
+    for start in range(0, len(data), 50):
+        chunk = data.iloc[start:start + 50].copy()
+        if mode == "with-rag":
+            chunk["Response"] = get_rag(chunk["Question"], folder.parent / "search_result", config)
+            chunk["prompt"] = [template.format(question=q, rag_info=r)
+                               for q, r in zip(chunk["Question"], chunk["Response"], strict=True)]
         else:
-            self.template = PromptTemplate.from_template(
-                TEMPLATES.get(prompt_version).get("no-rag"), template_format="jinja2"
-            )
-        if not os.path.exists(f"../output/{self.data_name}/{self.prompt_version}/temp"):
-            os.makedirs(f"../output/{self.data_name}/{self.prompt_version}/temp")
-        if not os.path.exists(f"../output/{self.data_name}/search_result"):
-            os.makedirs(f"../output/{self.data_name}/search_result")
-        self.proxy = proxy
-        self.parallel = parallel
-
-    def rewrite_chunk(self, data: pd.DataFrame, question_column: str, chunk_id: int) -> pd.DataFrame:
-        if self.with_rag:
-            data_with_prompt = self.get_prompt_with_rag(data, question_column)
-        else:
-            data_with_prompt = self.get_prompt_without_rag(data, question_column)
-        rewrite_question_list = []
-        for rix, row in tqdm(
-            data_with_prompt.iterrows(), total=len(data_with_prompt), desc=f"Rewrite - Chunk {str(chunk_id)}"
-        ):
-            try:
-                rewrite_res = self.model_func(row["prompt"], self.proxy)
-            except Exception as e:
-                print(f"question {rix} failed. exception: {e}")
-                rewrite_res = "Failure"
-            rewrite_question_list.append(rewrite_res)
-        data["Rewrite_Result"] = rewrite_question_list
-        return data
-
-    def rewrite_chunk_parallel(self, data: pd.DataFrame, question_column: str = "Question") -> pd.DataFrame:
-        if self.with_rag:
-            data_with_prompt = self.get_prompt_with_rag(data, question_column)
-        else:
-            data_with_prompt = self.get_prompt_without_rag(data, question_column)
-        data_with_prompt["Rewrite_Result"] = get_model_result_futures(data_with_prompt, self.model_func, self.proxy)
-        return data_with_prompt
-
-    def rewrite(self, data: pd.DataFrame, question_column: str = "Question") -> pd.DataFrame:
-        chunk_size = 50
-        res_list = []
-        if self.with_rag:
-            use_rag = "with-rag"
-        else:
-            use_rag = "no-rag"
-        chunk_id = 0
-        for i in tqdm(
-            range(0, len(data), chunk_size), desc=f"Rewrite {len(data)} samples. Chunk Size = {chunk_size}."
-        ):
-            if self.parallel:
-                chunk_res = self.rewrite_chunk_parallel(data.iloc[i : i + chunk_size], question_column)
-            else:
-                chunk_res = self.rewrite_chunk(data.iloc[i : i + chunk_size], question_column, chunk_id)
-            chunk_res.to_excel(
-                f"../output/{self.data_name}/{self.prompt_version}/temp/{self.model_name}-rewrite-{use_rag}-{i}~{i + chunk_size}.xlsx",
-                index=False,
-            )
-            res_list.append(chunk_res)
-            chunk_id += 1
-        rewritten_df = pd.concat(res_list, axis=0)
-        rewritten_df.to_excel(
-            f"../output/{self.data_name}/{self.prompt_version}/{self.model_name}-rewrite-{use_rag}.xlsx", index=False
-        )
-        return rewritten_df
-
-    def get_prompt_without_rag(self, data: pd.DataFrame, question_column: str = "Question") -> pd.DataFrame:
-        data["prompt"] = data.apply(lambda row: self.template.format(question=row[question_column]), axis=1)
-        data.to_excel(f"../output/{self.data_name}/{self.prompt_version}/prompt-no-rag.xlsx", index=False)
-        return data
-
-    def get_prompt_with_rag(self, data: pd.DataFrame, question_column: str = "Question") -> pd.DataFrame:
-        df = get_rag(data, question_column, f"../output/{self.data_name}/search_result/")
-        df["prompt"] = df.apply(
-            lambda row: self.template.format(question=row[question_column], rag_info=row["Response"]), axis=1
-        )
-        df.to_excel(f"../output/{self.data_name}/{self.prompt_version}/prompt-with-rag.xlsx", index=False)
-        return df
+            chunk["prompt"] = [template.format(question=q) for q in chunk["Question"]]
+        chunk.to_excel(folder / f"prompt-{mode}.xlsx", index=False)
+        chunk["Rewrite_Result"] = [
+            fetch_content(client, config["LLM_MODEL"], prompt) for prompt in tqdm(chunk["prompt"], desc="Rewrite")
+        ]
+        chunk.to_excel(temp / f"MODEL-rewrite-{mode}-{start}~{start + 50}.xlsx", index=False)
+        chunks.append(chunk)
+    return pd.concat(chunks)
