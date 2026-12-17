@@ -62,6 +62,7 @@ revision, run:
 
 ```bash
 python -m scripts.freeze_seedbench_metrics \
+  --mode legacy \
   --source /path/to/reviewed-source.xlsx \
   --output-dir "Supplementary Fig. 20"
 ```
@@ -72,6 +73,44 @@ It does not repair the workbook. Missing or inconsistent inputs fail rather
 than silently changing cohorts or falling back to historical inline values.
 Future source changes require both the workbook summary and frozen publication
 inputs to be reconciled before figure regeneration.
+
+## Pre-freeze answer audit and recompute gate (panel a)
+
+Before freezing any newly recomputed SeedBench summary, run the pre-freeze
+answer audit gate or invoke the freezer in `--mode recompute`. Both entrypoints
+align raw full answers, final answer texts, tool/retrieval logs, display
+previews, and SHA-256 digests by `(task, question_id, model, run_id)` and write
+only to a fresh isolated output directory (outside the repository or under
+`local_exports/seedbench-audit/<run-id>`), never overwriting frozen figure
+inputs:
+
+```bash
+python -m scripts.seedbench_answer_audit \
+  --records /path/to/aligned-answer-records.jsonl \
+  --output-dir local_exports/seedbench-audit/run-01
+
+python -m scripts.freeze_seedbench_metrics \
+  --mode recompute \
+  --source /path/to/reviewed-source.xlsx \
+  --audit-records /path/to/aligned-answer-records.jsonl \
+  --output-dir local_exports/seedbench-audit/run-02
+```
+
+The audit gate enforces the shared status contract in `scripts/audit_common.py`:
+
+- Scorable statuses (`measured`, `measured_zero`): verified clean full answers
+  matching their SHA-256 digest and display preview, including explicit empty
+  answers (`measured_zero`, recorded as empty string with a matching digest).
+- Blocked statuses (`NON_SCORABLE_STATUSES`: `truncated`, `log_contaminated`,
+  `unverified`, `not_measured`, `invalid_format`, `unadjudicated`, `unmatched`):
+  truncated previews (ellipsis, truncation marker, or length mismatch against
+  the raw full answer), tool/search/retrieval log blocks mixed into answer text,
+  digest or content mismatches, and missing full answers.
+- Summary recomputation scores only verified scorable items, preserves the
+  retained QA-2 definition (harmonic mean of sample-averaged precision and
+  sample-averaged recall, never the mean of per-item F1), never back-fills or
+  recovers truncated tails from aggregate numbers, and emits
+  `answer_audit.tsv`, `excluded_items.tsv`, and a sanitized provenance sidecar.
 
 ## AA-Omniscience frozen data dictionary
 
