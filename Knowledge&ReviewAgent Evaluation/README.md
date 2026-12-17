@@ -14,6 +14,26 @@ All three evaluators require `--input` and `--output-dir`.
 | `evaluation_trace.py` | Trace QA | Required; list one or more answer columns |
 | `evaluation_review.py` | Review QA | Required; list one or more answer columns |
 
+## Gene identification matching modes
+
+- **Legacy modes (`--match-mode regex`, default, and `--match-mode literal`)**:
+  Preserve historical matching behavior and output filenames directly under
+  `--output-dir` for backward-compatible playback.
+- **Entity-boundary mode (`--match-mode entity`)**: Generates species-permitted
+  aliases, escapes special characters, enforces complete-entity boundaries
+  (preventing substring matches such as `D18` matching `D180` or `ABC.1`
+  matching `ABCX1`), supports explicit multi-target matching via
+  `--multi-answer-mode {any,all}` (default `any`), preserves duplicate model
+  columns by original 0-based column index and Excel letter, and writes all
+  results to a separate `<output-dir>/entity_eval/` subdirectory (`cell_diff.tsv`,
+  `cell_diff_category_counts.tsv`, `answer_audit.tsv`,
+  `entity_evaluation_detail.{tsv,xlsx}`, and `entity_accuracy_summary.xlsx`)
+  without modifying legacy files in `<output-dir>`.
+- **Side-by-side cell diff (`--export-cell-diff`)**: Can be added to a legacy
+  `regex` or `literal` run to emit `entity_eval/cell_diff.tsv`,
+  `entity_eval/cell_diff_category_counts.tsv`, and `entity_eval/answer_audit.tsv`
+  alongside unchanged legacy outputs.
+
 ## Review and trace metrics
 
 `evaluation_review.py` evaluates review answers against a supplied reference:
