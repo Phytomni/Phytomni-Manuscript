@@ -3,11 +3,14 @@
 import argparse
 import logging
 import os
+import re
 import ssl
 import sys
 from urllib.parse import urlsplit
 
 import requests
+
+RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
 class EvaluationError(Exception):
@@ -53,6 +56,53 @@ def settings(*keys):
             raise EvaluationError("Invalid DATAAGENT_CA_BUNDLE") from None
     config["CA_BUNDLE"] = bundle
     return config
+
+
+def validate_run_id(value: str) -> str:
+    if not isinstance(value, str):
+        raise EvaluationError("Invalid DATAAGENT_RUN_ID")
+    cleaned = value.strip()
+    if (
+        not cleaned
+        or ".." in cleaned
+        or "\n" in cleaned
+        or "\r" in cleaned
+        or not RUN_ID_PATTERN.fullmatch(cleaned)
+    ):
+        raise EvaluationError("Invalid DATAAGENT_RUN_ID")
+    return cleaned
+
+
+def optional_rewrite_settings(with_rag: bool) -> dict[str, object]:
+    """Read and validate optional rewrite and retrieval configuration."""
+    extra: dict[str, object] = {}
+    if "DATAAGENT_RUN_ID" in os.environ:
+        extra["RUN_ID"] = validate_run_id(os.environ["DATAAGENT_RUN_ID"])
+    if not with_rag:
+        return extra
+
+    for key in ("RAG_INDEX_SNAPSHOT", "RAG_SERVICE_ALIAS"):
+        env_name = "DATAAGENT_" + key
+        if env_name in os.environ:
+            value = os.environ[env_name]
+            if (
+                not value.strip()
+                or value.strip().lower() in {"none", "null"}
+                or value.lower().startswith("change_to_your_")
+                or "\n" in value
+                or "\r" in value
+            ):
+                raise EvaluationError(f"Missing or invalid setting: {env_name}")
+            extra[key] = value.strip()
+
+    for key in ("RAG_PAGE_NUM", "RAG_PAGE_SIZE"):
+        env_name = "DATAAGENT_" + key
+        if env_name in os.environ:
+            raw = os.environ[env_name].strip()
+            if not re.fullmatch(r"[0-9]+", raw) or int(raw) < 1:
+                raise EvaluationError(f"Invalid positive integer setting: {env_name}")
+            extra[key] = int(raw)
+    return extra
 
 
 def valid_header(value):

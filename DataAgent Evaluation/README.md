@@ -15,9 +15,25 @@ uv sync --frozen --python 3.12.13 --extra dataagent-eval
 "$UV_PROJECT_ENVIRONMENT/bin/python" -m pytest "DataAgent Evaluation/tests" -q
 ```
 
-Use a separate shell for public reproduction. Do not reuse a private working
-directory across experiments: the rewrite stage caches retrieval by row index,
-and files for the same mode and prompt version are overwritten on rerun.
+Use a separate shell for public reproduction.
+
+### Directory isolation and retrieval cache policy
+
+- **Operational isolation (still recommended):** Use a fresh private copy of this
+  directory for each experiment because legacy summary checkpoints
+  (`temp/MODEL-rewrite-<mode>-*.xlsx`, `MODEL-rewrite-<mode>.xlsx`, and
+  `MODEL-<mode>-eval.xlsx`) are written to fixed per-version filenames on rerun.
+- **Content-addressed retrieval cache (schema v2):** Retrieval responses under
+  `../output/Sheet1/search_result/` are stored as `<sha256>.json` keyed by exact
+  question text, `RAG_REPO_ID`, optional `RAG_INDEX_SNAPSHOT` (or `RUN_ID` when
+  no snapshot is provided), service alias (`RAG_SERVICE_ALIAS` or a non-secret
+  hash of `RAG_URL`), and pagination (`RAG_PAGE_NUM`, `RAG_PAGE_SIZE`). Only
+  valid responses that format cleanly are cached; corrupted or metadata-mismatched
+  entries are treated as misses. Historical row-indexed `{i}.txt` cache files are
+  preserved untouched, treated as misses, and never auto-migrated.
+- **Per-batch prompt retention:** Formatted prompt batches and an ordered
+  `manifest.tsv` are written under `../output/Sheet1/{Optimized,Raw}/prompts/<run_id>/<mode>/`
+  without overwriting earlier batches or legacy `prompt-<mode>.xlsx` files.
 
 ## Private configuration
 
@@ -36,6 +52,12 @@ use environment proxy settings or credentials from a local netrc file.
 | Rewrite | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` |
 | Rewrite with retrieval only | also `RAG_URL`, `RAG_REPO_ID` (English corpus) |
 | NL2SQL | `IAM_URL`, `IAM_USERNAME`, `IAM_PASSWORD`, `IAM_DOMAIN`, `IAM_PROJECT`, `NL2SQL_URL`, `WORKSPACE_ID`, `SUBJECT_ID` |
+
+Optional rewrite settings (validated offline during `--check-config` when set):
+`DATAAGENT_RUN_ID` (safe run identifier shared across `Optimized` and `Raw`),
+and for `--with-rag` runs `DATAAGENT_RAG_INDEX_SNAPSHOT`,
+`DATAAGENT_RAG_SERVICE_ALIAS`, `DATAAGENT_RAG_PAGE_NUM` (default `1`), and
+`DATAAGENT_RAG_PAGE_SIZE` (default `30`).
 
 Rewrite requires the original, trusted private `src/prompt_template.yaml` file.
 For both `Optimized` and `Raw`, supply a `no-rag` Jinja2 template accepting
