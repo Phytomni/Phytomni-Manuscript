@@ -1,6 +1,8 @@
+import csv
 import shutil
 from pathlib import Path
 
+import matplotlib
 import nbformat
 import pytest
 import yaml
@@ -153,7 +155,7 @@ def test_notebook_sources_and_outputs_use_revision_c_numbers() -> None:
 
 
 @pytest.mark.parametrize(("number", "markers"), [
-    pytest.param(21, ("GeneTuring", "GeneGPT", "Gene alias", "Gene SNP association"), id="SF21-GeneTuring"),
+    pytest.param(21, ("GeneTuring", "GeneGPT", "Gene alias", "Gene SNP association", "0.00"), id="SF21-GeneTuring"),
     pytest.param(22, (
         "Accuracy (%)", "Phyto-Chat (Knowledge Agent)", "Phyto-Reasoner (Knowledge Agent)",
         "70.7%", "72.4%",
@@ -165,6 +167,10 @@ def test_supplementary_pdf_shows_the_assigned_benchmark(tmp_path, number, marker
     source = Path(target["path"])
     (tmp_path / source.parent).mkdir(parents=True)
     shutil.copyfile(ROOT / source, tmp_path / source)
+    for rel in target.get("requires_data", []):
+        data_path = Path(rel)
+        (tmp_path / data_path.parent).mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / data_path, tmp_path / data_path)
 
     result = run_targets({"version": manifest["version"], "targets": [target]}, tmp_path)
     assert result.exit_code == 0, result.summary["targets"]
@@ -174,6 +180,118 @@ def test_supplementary_pdf_shows_the_assigned_benchmark(tmp_path, number, marker
     text = "".join(page.extract_text().split())
     for marker in markers:
         assert "".join(marker.split()) in text, marker
+
+
+def _exec_supp22_cells(notebook_path: Path, work_dir: Path, monkeypatch) -> dict:
+    monkeypatch.chdir(work_dir)
+    monkeypatch.setenv("PHYTOMNI_SAVE", "0")
+    matplotlib.use("Agg", force=True)
+    nb = nbformat.read(notebook_path, as_version=4)
+    namespace: dict = {}
+    for cell in nb.cells:
+        if cell.cell_type == "code":
+            exec(compile(cell.source, str(notebook_path), "exec"), namespace)
+    return namespace
+
+
+def test_supp22_unverified_agent_label(tmp_path, monkeypatch) -> None:
+    manifest = yaml.safe_load((ROOT / "reproduce.manifest.yaml").read_text())
+    target = next(t for t in manifest["targets"] if t["id"] == "supp-22")
+    assert target["requires_data"] == ["Supplementary Fig. 22/bixbench_scores.tsv"]
+
+    tsv_path = ROOT / "Supplementary Fig. 22" / "bixbench_scores.tsv"
+    with tsv_path.open("r", encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle, delimiter="\t"))
+
+    assert len(rows) == 9
+    expected_cols = {"model_id", "display_label", "agent_id", "accuracy", "status", "evidence_ref"}
+    assert expected_cols <= set(rows[0].keys())
+
+    by_model = {row["model_id"]: row for row in rows}
+    assert by_model["Phyto-Chat"]["display_label"] == "Phyto-Chat (Knowledge Agent)"
+    assert float(by_model["Phyto-Chat"]["accuracy"]) == pytest.approx(0.706897)
+    assert by_model["Phyto-Reasoner"]["display_label"] == "Phyto-Reasoner (Knowledge Agent)"
+    assert float(by_model["Phyto-Reasoner"]["accuracy"]) == pytest.approx(0.724138)
+    for model_id in ("Phyto-Chat", "Phyto-Reasoner"):
+        row = by_model[model_id]
+        assert row["agent_id"] == "knowledge_agent"
+        assert row["status"] == "unverified"
+        assert row["evidence_ref"].strip()
+        assert "Analyst" not in row["display_label"]
+
+    # Mutate a synthetic TSV copy (moving DeepSeek-R1 to highest accuracy) and add extra cohort column.
+    work_root = tmp_path / "mutated"
+    source = Path(target["path"])
+    (work_root / source.parent).mkdir(parents=True)
+    shutil.copyfile(ROOT / source, work_root / source)
+    mutated_tsv = work_root / "Supplementary Fig. 22" / "bixbench_scores.tsv"
+    mutated_rows = [dict(row, cohort_version="synthetic-v1") for row in rows]
+    for row in mutated_rows:
+        if row["model_id"] == "DeepSeek-R1":
+            row["accuracy"] = "0.850000"
+    with mutated_tsv.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=[*rows[0].keys(), "cohort_version"],
+            delimiter="\t",
+            lineterminator="\n",
+        )
+        writer.writeheader()
+        writer.writerows(mutated_rows)
+
+    result = run_targets({"version": manifest["version"], "targets": [target]}, work_root)
+    assert result.exit_code == 0, result.summary["targets"]
+    pdf = work_root / source.parent / "output" / "supplementary_fig.22.pdf"
+    page, = PdfReader(pdf, strict=True).pages
+    text = "".join(page.extract_text().split())
+    assert "85.0%" in text
+    assert "Phyto-Chat(KnowledgeAgent)" in text
+    assert "Phyto-Reasoner(KnowledgeAgent)" in text
+    assert "Analyst" not in text
+
+    # Verify deterministic color mapping binds to model_id rather than sorted position.
+    ns = _exec_supp22_cells(work_root / source, work_root / source.parent, monkeypatch)
+    sorted_models = list(ns["df"]["model_id"])
+    assert sorted_models[-1] == "DeepSeek-R1"
+    assert ns["bar_colors"][-1] == ns["MODEL_COLORS"]["DeepSeek-R1"]
+
+    # Missing TSV must fail both via runner and direct notebook execution.
+    missing_root = tmp_path / "missing"
+    (missing_root / source.parent).mkdir(parents=True)
+    shutil.copyfile(ROOT / source, missing_root / source)
+    missing_result = run_targets({"version": manifest["version"], "targets": [target]}, missing_root)
+    assert missing_result.exit_code != 0
+    with pytest.raises(FileNotFoundError):
+        _exec_supp22_cells(missing_root / source, missing_root / source.parent, monkeypatch)
+
+    # Malformed TSVs (out-of-range accuracy, missing column, silent Analyst relabel) must fail loudly.
+    bad_dir = tmp_path / "bad_range" / source.parent
+    bad_dir.mkdir(parents=True)
+    shutil.copyfile(ROOT / source, bad_dir / source.name)
+    bad_rows = [dict(row) for row in rows]
+    bad_rows[0]["accuracy"] = "1.25"
+    with (bad_dir / "bixbench_scores.tsv").open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0].keys()), delimiter="\t", lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(bad_rows)
+    with pytest.raises(ValueError, match=r"\[0, 1\]"):
+        _exec_supp22_cells(bad_dir / source.name, bad_dir, monkeypatch)
+
+    relabel_rows = [dict(row) for row in rows]
+    for row in relabel_rows:
+        if row["model_id"] == "Phyto-Chat":
+            row["display_label"] = "Phyto-Chat (Analyst Agent)"
+    with (bad_dir / "bixbench_scores.tsv").open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0].keys()), delimiter="\t", lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(relabel_rows)
+    with pytest.raises(ValueError, match="Analyst"):
+        _exec_supp22_cells(bad_dir / source.name, bad_dir, monkeypatch)
+
+    with (bad_dir / "bixbench_scores.tsv").open("w", encoding="utf-8", newline="") as handle:
+        handle.write("model_id\tdisplay_label\taccuracy\nGPT-5\tGPT-5\t0.5\n")
+    with pytest.raises(ValueError, match="Missing required columns"):
+        _exec_supp22_cells(bad_dir / source.name, bad_dir, monkeypatch)
 
 
 def test_edf5d_saves_its_populated_figure_before_inline_show() -> None:

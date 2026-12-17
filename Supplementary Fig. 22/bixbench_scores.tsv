@@ -1,0 +1,10 @@
+model_id	display_label	agent_id	accuracy	status	evidence_ref
+DeepSeek-R1	DeepSeek-R1	standalone	0.189655	unverified	Author-supplied aggregate BixBench accuracy; item-level execution logs not archived.
+DeepSeek-V3	DeepSeek-V3	standalone	0.160920	unverified	Author-supplied aggregate BixBench accuracy; item-level execution logs not archived.
+Claude-Opus-4.1	Claude-Opus-4.1	standalone	0.155172	unverified	Author-supplied aggregate BixBench accuracy; item-level execution logs not archived.
+Gemini-2.5-Pro	Gemini-2.5-Pro	standalone	0.241379	unverified	Author-supplied aggregate BixBench accuracy; item-level execution logs not archived.
+GPT-5	GPT-5	standalone	0.155172	unverified	Author-supplied aggregate BixBench accuracy; item-level execution logs not archived.
+Grok-3-Beta	Grok-3-Beta	standalone	0.471264	unverified	Author-supplied aggregate BixBench accuracy; item-level execution logs not archived.
+o3	o3	standalone	0.166667	unverified	Author-supplied aggregate BixBench accuracy; item-level execution logs not archived.
+Phyto-Chat	Phyto-Chat (Knowledge Agent)	knowledge_agent	0.706897	unverified	Author-supplied aggregate BixBench accuracy with retained Knowledge Agent label; original execution logs and agent provenance not independently verified.
+Phyto-Reasoner	Phyto-Reasoner (Knowledge Agent)	knowledge_agent	0.724138	unverified	Author-supplied aggregate BixBench accuracy with retained Knowledge Agent label; original execution logs and agent provenance not independently verified.

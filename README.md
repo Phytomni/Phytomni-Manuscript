@@ -192,8 +192,8 @@ Legend: ✓ = input present · ⚠ = input missing · *inline* = data in the sou
 | Supp. 13-16 | `Supplementary Fig. 13-16/supplementary_fig. 13-16.ipynb` | `python3` | `rank_distribution.tsv` ✓, … (13 files) | `run` | `supplementary_fig.13.phytobench-gene.well_studied.percent.bar.pdf` / `supplementary_fig.13.phytobench-gene.well_studied.percent.bar.png` / `supplementary_fig.13.phytobench-gene.well_studied.rice.percent.bar.pdf` / … (104 files) |
 | Supp. 17 | `Supplementary Fig. 17/supplementary_fig. 17.ipynb` | `python3` | *inline* | `run` | `supplementary_fig.17a.model.paperbench-mp.line.pdf` / `supplementary_fig.17a.model.paperbench-mp.line.png` / `supplementary_fig.17b.model.paperbench-as.line.pdf` / … (10 files) |
 | Supp. 20 | `Supplementary Fig. 20/supplementary_fig. 20.ipynb` | `ir` (R) | `SeedBench-for_plot.tsv` ✓, … (4 files) | `run` | `supplementary_fig.20.pdf` / `supplementary_fig.20b.pdf` |
-| Supp. 21 | `Supplementary Fig. 21/supplementary_fig. 21.ipynb` | `python3` | *inline* | `run` | `supplementary_fig.21.pdf` |
-| Supp. 22 | `Supplementary Fig. 22/supplementary_fig. 22.ipynb` | `python3` | *inline* | `run` | `supplementary_fig.22.pdf` |
+| Supp. 21 | `Supplementary Fig. 21/supplementary_fig. 21.ipynb` | `python3` | `geneturing_scores.tsv` ✓ | `run` | `supplementary_fig.21.pdf` |
+| Supp. 22 | `Supplementary Fig. 22/supplementary_fig. 22.ipynb` | `python3` | `bixbench_scores.tsv` ✓ | `run` | `supplementary_fig.22.pdf` |
 | Supp. 27 | `Supplementary Fig. 27/supplementary_fig. 27.ipynb` | `python3` | *inline* | `run` | `supplementary_fig.27.phytobench-review.polar.pdf` / `supplementary_fig.27.phytobench-review.polar.png` |
 <!-- END:REPRODUCE_MATRIX -->
 

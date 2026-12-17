@@ -442,6 +442,8 @@ targets:
     path: "Supplementary Fig. 21/supplementary_fig. 21.ipynb"
     kernel: py
     status: run
+    requires_data:
+      - "Supplementary Fig. 21/geneturing_scores.tsv"
     expected_artifacts:
       - "Supplementary Fig. 21/output/supplementary_fig.21.pdf"
 
@@ -452,6 +454,8 @@ targets:
     path: "Supplementary Fig. 22/supplementary_fig. 22.ipynb"
     kernel: py
     status: run
+    requires_data:
+      - "Supplementary Fig. 22/bixbench_scores.tsv"
     expected_artifacts:
       - "Supplementary Fig. 22/output/supplementary_fig.22.pdf"
 

@@ -1,0 +1,73 @@
+model	task	accuracy	status	evidence_ref
+GPT-5	Gene alias	0.28	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+GPT-5	Gene name conversion	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+GPT-5	Gene location	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+GPT-5	SNP location	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+GPT-5	Gene SNP association	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+GPT-5	Protein-coding genes	0.90	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+GPT-5	Human genome DNA aligment	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+GPT-5	Multi-species DNA aligment	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+o3	Gene alias	0.28	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+o3	Gene name conversion	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+o3	Gene location	0.34	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+o3	SNP location	0.04	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+o3	Gene SNP association	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+o3	Protein-coding genes	0.84	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+o3	Human genome DNA aligment	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+o3	Multi-species DNA aligment	0.02	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Gemini-2.5-Pro	Gene alias	0.18	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Gemini-2.5-Pro	Gene name conversion	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Gemini-2.5-Pro	Gene location	0.30	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Gemini-2.5-Pro	SNP location	0.34	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Gemini-2.5-Pro	Gene SNP association	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Gemini-2.5-Pro	Protein-coding genes	0.94	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Gemini-2.5-Pro	Human genome DNA aligment	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Gemini-2.5-Pro	Multi-species DNA aligment	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Claude-4.1	Gene alias	0.24	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Claude-4.1	Gene name conversion	0.14	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Claude-4.1	Gene location	0.44	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Claude-4.1	SNP location	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Claude-4.1	Gene SNP association	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Claude-4.1	Protein-coding genes	0.78	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Claude-4.1	Human genome DNA aligment	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Claude-4.1	Multi-species DNA aligment	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Grok-3-Beta	Gene alias	0.32	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Grok-3-Beta	Gene name conversion	0.10	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Grok-3-Beta	Gene location	0.46	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Grok-3-Beta	SNP location	0.02	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Grok-3-Beta	Gene SNP association	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Grok-3-Beta	Protein-coding genes	0.98	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Grok-3-Beta	Human genome DNA aligment	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Grok-3-Beta	Multi-species DNA aligment	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+DeepSeek-V3	Gene alias	0.18	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+DeepSeek-V3	Gene name conversion	0.02	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+DeepSeek-V3	Gene location	0.32	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+DeepSeek-V3	SNP location	0.02	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+DeepSeek-V3	Gene SNP association	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+DeepSeek-V3	Protein-coding genes	0.88	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+DeepSeek-V3	Human genome DNA aligment	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+DeepSeek-V3	Multi-species DNA aligment	0.08	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+DeepSeek-R1	Gene alias	0.20	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+DeepSeek-R1	Gene name conversion	0.02	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+DeepSeek-R1	Gene location	0.36	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+DeepSeek-R1	SNP location	0.02	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+DeepSeek-R1	Gene SNP association	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+DeepSeek-R1	Protein-coding genes	0.96	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+DeepSeek-R1	Human genome DNA aligment	0.00	measured_zero	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+DeepSeek-R1	Multi-species DNA aligment	0.10	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+GeneGPT	Gene alias	0.80	measured	External GeneGPT baseline reported in GeneTuring benchmark publication; item-level run logs not archived in this repository.
+GeneGPT	Gene name conversion	1.00	measured	External GeneGPT baseline reported in GeneTuring benchmark publication; item-level run logs not archived in this repository.
+GeneGPT	Gene location	0.62	measured	External GeneGPT baseline reported in GeneTuring benchmark publication; item-level run logs not archived in this repository.
+GeneGPT	SNP location	1.00	measured	External GeneGPT baseline reported in GeneTuring benchmark publication; item-level run logs not archived in this repository.
+GeneGPT	Gene SNP association	1.00	measured	External GeneGPT baseline reported in GeneTuring benchmark publication; item-level run logs not archived in this repository.
+GeneGPT	Protein-coding genes	0.76	measured	External GeneGPT baseline reported in GeneTuring benchmark publication; item-level run logs not archived in this repository.
+GeneGPT	Human genome DNA aligment	0.44	measured	External GeneGPT baseline reported in GeneTuring benchmark publication; item-level run logs not archived in this repository.
+GeneGPT	Multi-species DNA aligment	0.86	measured	External GeneGPT baseline reported in GeneTuring benchmark publication; item-level run logs not archived in this repository.
+Phyto-Reasoner	Gene alias	0.96	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Phyto-Reasoner	Gene name conversion	1.00	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Phyto-Reasoner	Gene location	0.94	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Phyto-Reasoner	SNP location	1.00	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Phyto-Reasoner	Gene SNP association	1.00	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Phyto-Reasoner	Protein-coding genes	1.00	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Phyto-Reasoner	Human genome DNA aligment	0.98	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
+Phyto-Reasoner	Multi-species DNA aligment	1.00	measured	Author-supplied GeneTuring task accuracy from internal evaluation run; item-level raw answers not archived in this repository.
