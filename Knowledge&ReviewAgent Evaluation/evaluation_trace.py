@@ -26,6 +26,20 @@ _RUNTIME_READY = False
 
 METRIC_VERSION = "trace_eval"
 ANSWER_CLEAN_VERSION = "structured_answer_clean"
+RUN_MANIFEST_VERSION = "trace_manifest_v1"
+EXPANDED_MANIFEST_FIELDS = (
+    "cohort_digest",
+    "model_version",
+    "base_model_version",
+    "evidence_snapshot",
+    "prompt_digest",
+    "tool_permissions",
+    "budget_cap",
+    "network_access",
+    "retry_policy",
+    "internal_rerank_effective",
+    "external_rerank_effective",
+)
 
 BODY_TAG_NAMES = r"answer|response"
 REFERENCE_TAG_NAMES = (
@@ -184,6 +198,7 @@ class TraceEvaluator:
         resume: bool = True,
         empty_answer_policy: str = "zero",
         local_files_only: bool = False,
+        manifest_metadata: dict[str, Any] | None = None,
     ) -> None:
         ensure_runtime_dependencies(load_neural=False)
         self.input_path = Path(input_path)
@@ -201,6 +216,7 @@ class TraceEvaluator:
         self.resume = resume
         self.empty_answer_policy = empty_answer_policy
         self.local_files_only = local_files_only
+        self.manifest_metadata = dict(manifest_metadata or {})
         self.input_hash = sha256_file(self.input_path)
 
         try:
@@ -324,6 +340,58 @@ class TraceEvaluator:
             "bleurt_model_path": self.bleurt_model_path,
             "empty_answer_policy": self.empty_answer_policy,
         }
+
+    def _default_cohort_digest(self) -> str:
+        ids = getattr(self, "ids", None)
+        if ids is None:
+            df = getattr(self, "df", None)
+            if df is not None and getattr(self, "id_column", None) in df.columns:
+                ids = df[self.id_column].astype(str).tolist()
+        if ids is None:
+            return ""
+        payload = {
+            "id_column": getattr(self, "id_column", "ID"),
+            "ids": [str(item) for item in ids],
+            "row_count": len(ids),
+        }
+        canonical = json.dumps(
+            payload,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")
+        return hashlib.sha256(canonical).hexdigest()
+
+    def run_manifest(self, model: str, **overrides: Any) -> dict[str, Any]:
+        """Build expanded run-manifest metadata without altering legacy checkpoint signatures."""
+        metadata = getattr(self, "manifest_metadata", {}) or {}
+        defaults: dict[str, Any] = {
+            "manifest_version": RUN_MANIFEST_VERSION,
+            "cohort_digest": self._default_cohort_digest(),
+            "model_version": None,
+            "base_model_version": None,
+            "evidence_snapshot": None,
+            "prompt_digest": None,
+            "tool_permissions": None,
+            "budget_cap": None,
+            "network_access": None,
+            "retry_policy": None,
+            "internal_rerank_effective": "unknown",
+            "external_rerank_effective": "unknown",
+        }
+        manifest = self.signature(model)
+        for key, default_value in defaults.items():
+            if key in overrides:
+                manifest[key] = overrides[key]
+            elif key in metadata:
+                manifest[key] = metadata[key]
+            else:
+                manifest[key] = default_value
+        for key, value in overrides.items():
+            if key not in manifest:
+                manifest[key] = value
+        return manifest
 
     def checkpoint_path(self, model: str) -> Path:
         safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", model)

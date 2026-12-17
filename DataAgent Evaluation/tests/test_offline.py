@@ -275,3 +275,59 @@ def test_malformed_model_result_affects_only_one_row(monkeypatch, caplog):
     assert "optimized Q0" not in caplog.text and "token-example" not in caplog.text
     result = pd.read_excel("../output/Sheet1/Raw/MODEL-rewrite-no-rag.xlsx")
     assert result["Rewrite_Result"].tolist() == ["Failure", "ok"]
+
+
+def test_nl2sql_v2_cli_preserves_status_isolation_and_full_row_scoring(monkeypatch):
+    import exp_nl2sql
+
+    configure(monkeypatch, **SQL)
+    assert exp_nl2sql.main(["--check-config", "--result-version", "v2"]) == 0
+
+    for version in ("Optimized", "Raw"):
+        folder = Path("../output/Sheet1") / version
+        folder.mkdir(parents=True)
+        pd.DataFrame({
+            "Number": [0, 1],
+            "Question": ["Q0", "Q1"],
+            "Standard_Answer": ["OsNAC1", "OsNAC2"],
+            "Rewrite_Result": ["rewritten Q0", "rewritten Q1"],
+        }).to_excel(folder / "MODEL-rewrite-no-rag.xlsx", index=False)
+
+    def service(session, request, **kwargs):
+        response = requests.Response()
+        if request.url == SQL["IAM_URL"]:
+            response.status_code = 201
+            response.headers["X-Subject-Token"] = "token-example"
+            return response
+        assert request.url == SQL["NL2SQL_URL"]
+        body = json.loads(request.body)
+        if body["dialog_id"] == "0":
+            response.status_code = 200
+            response._content = json.dumps({
+                "sql_text": "SELECT gene FROM t",
+                "query_data": [[{"column_name": "gene"}], [{"cell_value": "OTHER"}], [{"cell_value": "OsNAC1"}]],
+            }).encode()
+        else:
+            response.status_code = 500
+            response._content = b"password-example"
+        return response
+
+    monkeypatch.setattr(requests.Session, "send", service)
+    assert exp_nl2sql.main(["--result-version", "v2"]) == 0
+    for version in ("Optimized", "Raw"):
+        rows = pd.read_excel(Path("../result/Sheet1") / version / "MODEL-no-rag-eval.xlsx")
+        assert rows.columns.tolist() == [
+            "Number", "Question", "Standard_Answer", "Rewrite_Result",
+            "insight_sql", "insight_answer", "ans_in_query_data", "cell_value",
+            "sql_valid", "executed", "result_correct", "answer_correct", "execution_status",
+        ]
+        assert rows["execution_status"].tolist() == ["ok", "service_failure"]
+        assert rows["sql_valid"].tolist() == [True, False]
+        assert rows["executed"].tolist() == [True, False]
+        assert rows["result_correct"].tolist() == [True, False]
+        assert rows["answer_correct"].isna().all()
+        assert rows.iloc[0]["cell_value"] == "OTHER"
+        assert pd.isna(rows.iloc[1]["cell_value"])
+        raw_rows = pd.read_excel(Path("../result/Sheet1") / version / "MODEL-no-rag-eval.xlsx", keep_default_na=False)
+        assert raw_rows.iloc[1]["cell_value"] == "NA"
+        assert "password-example" not in rows.to_string()
