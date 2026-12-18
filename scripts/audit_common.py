@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import json
+import math
 import os
 import re
 import stat
@@ -374,20 +375,47 @@ def _reject_constant(name: str) -> Any:
     raise StrictJsonError(f"non-finite number: {name}")
 
 
+def _parse_finite_float(raw: str) -> float:
+    value = float(raw)
+    if not math.isfinite(value):
+        raise StrictJsonError(f"non-finite number: {raw}")
+    return value
+
+
+def _reject_surrogates(root: Any) -> None:
+    stack: list[Any] = [root]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, str):
+            try:
+                node.encode("utf-8", "strict")
+            except UnicodeEncodeError as exc:
+                raise StrictJsonError("invalid Unicode surrogate") from exc
+        elif isinstance(node, list):
+            stack.extend(node)
+        elif isinstance(node, dict):
+            for key, val in node.items():
+                stack.append(key)
+                stack.append(val)
+
+
 def load_strict_json_bytes(data: bytes) -> Any:
-    """Parse UTF-8 JSON, rejecting BOM, duplicate keys, and NaN."""
+    """Parse UTF-8 JSON, rejecting BOM, duplicate keys, NaN, and surrogates."""
     if data.startswith(b"\xef\xbb\xbf"):
         raise StrictJsonError("byte order mark is not allowed")
     try:
-        return json.loads(
+        parsed = json.loads(
             data.decode("utf-8"),
             object_pairs_hook=_unique_object,
             parse_constant=_reject_constant,
+            parse_float=_parse_finite_float,
         )
     except UnicodeDecodeError as exc:
         raise StrictJsonError("invalid UTF-8") from exc
     except json.JSONDecodeError as exc:
         raise StrictJsonError(f"invalid JSON: {exc.msg}") from exc
+    _reject_surrogates(parsed)
+    return parsed
 
 
 def _atomic_write_bytes(path: Path, payload: bytes) -> Path:

@@ -641,13 +641,25 @@ def test_float_budget_spelling_is_float() -> None:
 
 def test_strict_loader_parses_valid_json() -> None:
     assert audit_common.load_strict_json_bytes(
-        b'{"a":1,"z":["\xe7\x94\xb2",null,false]}'
-    ) == {"a": 1, "z": ["甲", None, False]}
+        b'{"a":1.5,"z":["\xe7\x94\xb2","\\uD83D\\uDE00",null,false]}'
+    ) == {"a": 1.5, "z": ["甲", "\U0001f600", None, False]}
 
 
 @pytest.mark.parametrize(
     "raw",
-    [b'{"a":1,"a":2}', b'\xef\xbb\xbf{"a":1}', b'{"a":NaN}', b"\xff"],
+    [
+        b'{"a":1,"a":2}',
+        b'\xef\xbb\xbf{"a":1}',
+        b'{"a":NaN}',
+        b'{"a":Infinity}',
+        b'{"a":-Infinity}',
+        b'{"a":1e400}',
+        b'{"a":-1e500}',
+        b'{"a":"\\uD800"}',
+        b'["\\uDC00"]',
+        b'{"\\uD800":1}',
+        b"\xff",
+    ],
 )
 def test_strict_loader_rejects(raw: bytes) -> None:
     with pytest.raises(audit_common.StrictJsonError):
