@@ -620,3 +620,40 @@ def test_write_exclusive_private_file_negative_guards_and_relaxed_parent(tmp_pat
     )
     assert relaxed.read_bytes() == b"secret"
     assert stat.S_IMODE(relaxed.stat().st_mode) == 0o600
+
+
+def test_spec_canonical_vectors() -> None:
+    assert (
+        audit_common.canonical_json_digest(
+            {"a": "<>&", "z": ["甲", None, False]}
+        )
+        == "dd6663387f285c5217540fdca12a6c77bba531ba7b0767bee4495eb8f585cabe"
+    )
+    assert (
+        audit_common.canonical_json_digest({"a": [0, 1, 2], "b": 1.25})
+        == "382d0a49417bc00e5ce3e37696fb9c61b2815f6a512af56bb8e2785c762282d4"
+    )
+
+
+def test_float_budget_spelling_is_float() -> None:
+    assert audit_common.canonical_json_bytes({"t": 600.0}) == b'{"t":600.0}'
+
+
+def test_strict_loader_parses_valid_json() -> None:
+    assert audit_common.load_strict_json_bytes(
+        b'{"a":1,"z":["\xe7\x94\xb2",null,false]}'
+    ) == {"a": 1, "z": ["甲", None, False]}
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [b'{"a":1,"a":2}', b'\xef\xbb\xbf{"a":1}', b'{"a":NaN}', b"\xff"],
+)
+def test_strict_loader_rejects(raw: bytes) -> None:
+    with pytest.raises(audit_common.StrictJsonError):
+        audit_common.load_strict_json_bytes(raw)
+
+
+def test_strict_loader_reports_duplicate_key() -> None:
+    with pytest.raises(audit_common.StrictJsonError, match="duplicate key"):
+        audit_common.load_strict_json_bytes(b'{"a":1,"a":2}')

@@ -357,6 +357,39 @@ def canonical_json_digest(payload: Any) -> str:
     return sha256_bytes(canonical_json_bytes(payload))
 
 
+class StrictJsonError(ValueError):
+    """Raised when JSON input is not strictly valid for contracts."""
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise StrictJsonError(f"duplicate key: {key}")
+        result[key] = value
+    return result
+
+
+def _reject_constant(name: str) -> Any:
+    raise StrictJsonError(f"non-finite number: {name}")
+
+
+def load_strict_json_bytes(data: bytes) -> Any:
+    """Parse UTF-8 JSON, rejecting BOM, duplicate keys, and NaN."""
+    if data.startswith(b"\xef\xbb\xbf"):
+        raise StrictJsonError("byte order mark is not allowed")
+    try:
+        return json.loads(
+            data.decode("utf-8"),
+            object_pairs_hook=_unique_object,
+            parse_constant=_reject_constant,
+        )
+    except UnicodeDecodeError as exc:
+        raise StrictJsonError("invalid UTF-8") from exc
+    except json.JSONDecodeError as exc:
+        raise StrictJsonError(f"invalid JSON: {exc.msg}") from exc
+
+
 def _atomic_write_bytes(path: Path, payload: bytes) -> Path:
     """Atomically write bytes to a non-symlink regular-file destination."""
     reject_symlink_components(path)
