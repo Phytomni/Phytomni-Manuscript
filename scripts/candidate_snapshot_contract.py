@@ -7,6 +7,7 @@ canonical digest, and row-keyed replay over one step_seq order.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import math
 from pathlib import Path
 import re
@@ -84,6 +85,33 @@ class ContractError(ValueError):
         super().__init__(f"{code} at {path}")
         self.code = code
         self.path = path
+
+
+ReplayItem = tuple[int | None, str]
+
+
+@dataclass(frozen=True)
+class ReplayStep:
+    """One applied operation, in step_seq order."""
+
+    step_seq: int
+    kind: str
+    action: str
+    stage: str | None
+    source_row_index: int | None
+    entity_id: str
+    reason: str | None
+    active_before: int
+    active_after: int
+
+
+@dataclass(frozen=True)
+class ReplayTrace:
+    """Initial order, every applied step, and the dispatched items."""
+
+    initial: tuple[ReplayItem, ...]
+    steps: tuple[ReplayStep, ...]
+    final: tuple[ReplayItem, ...]
 
 
 def _kind_ok(value: Any, kind: str) -> bool:
@@ -183,8 +211,65 @@ def compute_candidate_snapshot_sha256(doc: dict[str, Any]) -> str:
     return audit_common.canonical_json_digest(body)
 
 
-def replay_candidate_snapshot(doc: dict[str, Any]) -> list[str]:
-    """Replay filter events and manual additions in step_seq order."""
+def _apply_manual(
+    op: dict[str, Any],
+    work: list[ReplayItem],
+    known: set[str],
+    path: str,
+) -> None:
+    entity = op["entity_id"]
+    if entity in known:
+        raise ContractError("manual_entity_exists", path)
+    known.add(entity)
+    target = op["target_rank"]
+    if target is None:
+        work.append((None, entity))
+    elif 1 <= target <= len(work) + 1:
+        work.insert(target - 1, (None, entity))
+    else:
+        raise ContractError("target_rank_out_of_range", path)
+
+
+def _apply_event(
+    op: dict[str, Any],
+    work: list[ReplayItem],
+    rows: dict[int, dict[str, Any]],
+    path: str,
+) -> None:
+    row_index = op["source_row_index"]
+    if row_index is not None and (
+        row_index not in rows
+        or rows[row_index]["entity_id"] != op["entity_id"]
+    ):
+        raise ContractError("row_entity_mismatch", path)
+    item = (row_index, op["entity_id"])
+    if item not in work:
+        raise ContractError("item_not_in_list", path)
+    action = op["action"]
+    if action == "keep":
+        return
+    if action == "rerank":
+        new_rank = op["new_rank"]
+        if new_rank is None or not 1 <= new_rank <= len(work):
+            raise ContractError("new_rank_out_of_range", path)
+        work.remove(item)
+        work.insert(new_rank - 1, item)
+        return
+    if action == "deduplicate_alias":
+        if row_index is None:
+            raise ContractError("dedup_requires_row", path)
+        if not any(
+            other[1] == item[1]
+            and other != item
+            and other[0] is not None
+            for other in work
+        ):
+            raise ContractError("dedup_without_survivor", path)
+    work.remove(item)
+
+
+def trace_candidate_replay(doc: dict[str, Any]) -> ReplayTrace:
+    """Replay both operation kinds in step_seq order, recording each."""
     rows = {r["source_row_index"]: r for r in doc["candidates"]}
     if len(rows) != len(doc["candidates"]):
         raise ContractError("duplicate_source_row_index", "candidates")
@@ -203,61 +288,57 @@ def replay_candidate_snapshot(doc: dict[str, Any]) -> list[str]:
             r["source_row_index"],
         ),
     )
-    work: list[tuple[int | None, str]] = [
+    work: list[ReplayItem] = [
         (r["source_row_index"], r["entity_id"]) for r in ordered
     ]
+    initial = tuple(work)
     known = {r["entity_id"] for r in doc["candidates"]}
+    steps: list[ReplayStep] = []
     for kind, op in ops:
         path = f"step_seq[{op['step_seq']}]"
+        before = len(work)
         if kind == "manual":
-            entity = op["entity_id"]
-            if entity in known:
-                raise ContractError("manual_entity_exists", path)
-            known.add(entity)
-            target = op["target_rank"]
-            if target is None:
-                work.append((None, entity))
-            elif 1 <= target <= len(work) + 1:
-                work.insert(target - 1, (None, entity))
-            else:
-                raise ContractError("target_rank_out_of_range", path)
+            _apply_manual(op, work, known, path)
+            steps.append(
+                ReplayStep(
+                    step_seq=op["step_seq"],
+                    kind="manual",
+                    action="manual_add",
+                    stage=None,
+                    source_row_index=None,
+                    entity_id=op["entity_id"],
+                    reason=op["reason"],
+                    active_before=before,
+                    active_after=len(work),
+                )
+            )
             continue
-        row_index = op["source_row_index"]
-        if row_index is not None and (
-            row_index not in rows
-            or rows[row_index]["entity_id"] != op["entity_id"]
-        ):
-            raise ContractError("row_entity_mismatch", path)
-        item = (row_index, op["entity_id"])
-        if item not in work:
-            raise ContractError("item_not_in_list", path)
-        action = op["action"]
-        if action == "keep":
-            continue
-        if action == "rerank":
-            new_rank = op["new_rank"]
-            if new_rank is None or not 1 <= new_rank <= len(work):
-                raise ContractError("new_rank_out_of_range", path)
-            work.remove(item)
-            work.insert(new_rank - 1, item)
-            continue
-        if action == "deduplicate_alias":
-            if row_index is None:
-                raise ContractError("dedup_requires_row", path)
-            if not any(
-                other[1] == item[1]
-                and other != item
-                and other[0] is not None
-                for other in work
-            ):
-                raise ContractError("dedup_without_survivor", path)
-        work.remove(item)
-    final = [entity for _, entity in work]
-    if len(final) != len(set(final)):
+        _apply_event(op, work, rows, path)
+        steps.append(
+            ReplayStep(
+                step_seq=op["step_seq"],
+                kind="event",
+                action=op["action"],
+                stage=op["stage"],
+                source_row_index=op["source_row_index"],
+                entity_id=op["entity_id"],
+                reason=op["reason"],
+                active_before=before,
+                active_after=len(work),
+            )
+        )
+    final = tuple(work)
+    entities = [entity for _, entity in final]
+    if len(entities) != len(set(entities)):
         raise ContractError("duplicate_after_replay", "top20_gene_ids")
-    if len(final) > MAX_DISPATCH:
+    if len(entities) > MAX_DISPATCH:
         raise ContractError("dispatch_over_limit", "top20_gene_ids")
-    return final
+    return ReplayTrace(initial=initial, steps=tuple(steps), final=final)
+
+
+def replay_candidate_snapshot(doc: dict[str, Any]) -> list[str]:
+    """Replay filter events and manual additions in step_seq order."""
+    return [entity for _, entity in trace_candidate_replay(doc).final]
 
 
 def _check_rules(doc: dict[str, Any]) -> None:
@@ -292,6 +373,13 @@ def _check_rules(doc: dict[str, Any]) -> None:
         raise ContractError("top20_mismatch", "top20_gene_ids")
 
 
+def validate_candidate_snapshot_document(doc: Any) -> dict[str, Any]:
+    """Run every shape and rule check on a parsed document."""
+    _check_shape(doc)
+    _check_rules(doc)
+    return doc
+
+
 def load_candidate_snapshot_document(path: Path) -> dict[str, Any]:
     """Parse and fully validate one snapshot document."""
     try:
@@ -303,6 +391,4 @@ def load_candidate_snapshot_document(path: Path) -> dict[str, Any]:
             else "invalid_json"
         )
         raise ContractError(code, "$") from exc
-    _check_shape(doc)
-    _check_rules(doc)
-    return doc
+    return validate_candidate_snapshot_document(doc)

@@ -493,3 +493,56 @@ def test_large_integer_score_does_not_overflow(tmp_path: Path) -> None:
     path = _write_json(tmp_path, "huge_int.json", doc)
     loaded = csc.load_candidate_snapshot_document(path)
     assert loaded["candidates"][0]["score"] == 10**400
+
+
+def test_trace_records_every_step_in_order() -> None:
+    doc = _valid_full_doc()
+    trace = csc.trace_candidate_replay(doc)
+
+    assert [step.step_seq for step in trace.steps] == list(range(1, 25))
+    first, second = trace.steps[0], trace.steps[1]
+    assert (first.kind, first.action, first.stage) == (
+        "event",
+        "deduplicate_alias",
+        "alias_dedup",
+    )
+    assert (first.source_row_index, first.entity_id) == (4, "Os01g0000002")
+    assert (first.active_before, first.active_after) == (22, 21)
+    assert (second.kind, second.action, second.stage) == (
+        "manual",
+        "manual_add",
+        None,
+    )
+    assert (second.entity_id, second.reason) == (
+        "Os09g0999999",
+        "known regulator",
+    )
+    assert (second.active_before, second.active_after) == (21, 22)
+    removed = [s.source_row_index for s in trace.steps if s.action == "exclude"]
+    assert removed == [20, 21]
+    assert trace.steps[-1].active_after == 20
+
+    assert len(trace.initial) == 22
+    assert trace.initial[4] == (4, "Os01g0000002")
+    assert trace.final[:3] == (
+        (0, "Os01g0000001"),
+        (1, "Os01g0000002"),
+        (None, "Os09g0999999"),
+    )
+    assert [entity for _, entity in trace.final] == doc["top20_gene_ids"]
+    assert csc.replay_candidate_snapshot(doc) == doc["top20_gene_ids"]
+
+
+def test_validate_document_returns_the_checked_object() -> None:
+    doc = _valid_full_doc()
+    assert csc.validate_candidate_snapshot_document(doc) is doc
+
+    broken = copy.deepcopy(doc)
+    broken["snapshot_sha256"] = "0" * 64
+    with pytest.raises(csc.ContractError) as excinfo:
+        csc.validate_candidate_snapshot_document(broken)
+    assert excinfo.value.code == "snapshot_sha256_mismatch"
+
+    with pytest.raises(csc.ContractError) as excinfo:
+        csc.validate_candidate_snapshot_document([doc])
+    assert excinfo.value.code == "schema"
