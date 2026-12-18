@@ -1,0 +1,385 @@
+{
+  "$defs": {
+    "CandidateRowV1": {
+      "additionalProperties": false,
+      "description": "One original input row.",
+      "properties": {
+        "entity_id": {
+          "minLength": 1,
+          "title": "Entity Id",
+          "type": "string"
+        },
+        "initial_rank": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Initial Rank"
+        },
+        "network_evidence": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Network Evidence"
+        },
+        "raw_id": {
+          "minLength": 1,
+          "title": "Raw Id",
+          "type": "string"
+        },
+        "score": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Score"
+        },
+        "source_row_index": {
+          "minimum": 0,
+          "title": "Source Row Index",
+          "type": "integer"
+        },
+        "tie_group": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tie Group"
+        }
+      },
+      "required": [
+        "source_row_index",
+        "entity_id",
+        "raw_id",
+        "initial_rank",
+        "score",
+        "network_evidence",
+        "tie_group"
+      ],
+      "title": "CandidateRowV1",
+      "type": "object"
+    },
+    "FilterEventV1": {
+      "additionalProperties": false,
+      "description": "One ordered operation on the working list.",
+      "properties": {
+        "action": {
+          "enum": [
+            "keep",
+            "exclude",
+            "rerank",
+            "deduplicate_alias"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "entity_id": {
+          "minLength": 1,
+          "title": "Entity Id",
+          "type": "string"
+        },
+        "new_rank": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "New Rank"
+        },
+        "new_score": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "New Score"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "source_row_index": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Row Index"
+        },
+        "stage": {
+          "minLength": 1,
+          "title": "Stage",
+          "type": "string"
+        },
+        "step_seq": {
+          "minimum": 1,
+          "title": "Step Seq",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "step_seq",
+        "stage",
+        "source_row_index",
+        "entity_id",
+        "action",
+        "reason",
+        "new_rank",
+        "new_score"
+      ],
+      "title": "FilterEventV1",
+      "type": "object"
+    },
+    "ManualAdditionV1": {
+      "additionalProperties": false,
+      "description": "One manual insertion; it has no initial rank.",
+      "properties": {
+        "added_ts": {
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+          "title": "Added Ts",
+          "type": "string"
+        },
+        "entity_id": {
+          "minLength": 1,
+          "title": "Entity Id",
+          "type": "string"
+        },
+        "network_evidence": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Network Evidence"
+        },
+        "reason": {
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "score": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Score"
+        },
+        "source_ref": {
+          "minLength": 1,
+          "title": "Source Ref",
+          "type": "string"
+        },
+        "step_seq": {
+          "minimum": 1,
+          "title": "Step Seq",
+          "type": "integer"
+        },
+        "target_rank": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Target Rank"
+        }
+      },
+      "required": [
+        "entity_id",
+        "reason",
+        "source_ref",
+        "added_ts",
+        "step_seq",
+        "target_rank",
+        "score",
+        "network_evidence"
+      ],
+      "title": "ManualAdditionV1",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Top-level candidate-snapshot document.",
+  "properties": {
+    "alias_dedup_map": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Alias Dedup Map",
+      "type": "object"
+    },
+    "candidates": {
+      "items": {
+        "$ref": "#/$defs/CandidateRowV1"
+      },
+      "title": "Candidates",
+      "type": "array"
+    },
+    "data_version": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Data Version"
+    },
+    "filter_events": {
+      "items": {
+        "$ref": "#/$defs/FilterEventV1"
+      },
+      "title": "Filter Events",
+      "type": "array"
+    },
+    "manual_additions": {
+      "items": {
+        "$ref": "#/$defs/ManualAdditionV1"
+      },
+      "title": "Manual Additions",
+      "type": "array"
+    },
+    "missing_scope_note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Missing Scope Note"
+    },
+    "pre_truncation_total": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Pre Truncation Total"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "scope_flag": {
+      "enum": [
+        "full_snapshot",
+        "truncated_only"
+      ],
+      "title": "Scope Flag",
+      "type": "string"
+    },
+    "snapshot_id": {
+      "pattern": "^[a-f0-9]{16}$",
+      "title": "Snapshot Id",
+      "type": "string"
+    },
+    "snapshot_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Snapshot Sha256",
+      "type": "string"
+    },
+    "source_file_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Source File Sha256"
+    },
+    "source_ref": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Source Ref"
+    },
+    "top20_gene_ids": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Top20 Gene Ids",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "snapshot_id",
+    "scope_flag",
+    "pre_truncation_total",
+    "data_version",
+    "source_file_sha256",
+    "source_ref",
+    "missing_scope_note",
+    "alias_dedup_map",
+    "candidates",
+    "filter_events",
+    "manual_additions",
+    "top20_gene_ids",
+    "snapshot_sha256"
+  ],
+  "title": "CandidateSnapshotV1",
+  "type": "object"
+}
