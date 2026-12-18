@@ -56,7 +56,7 @@ def check_pack(pack: Path) -> list[str]:
     listed: dict[str, str] = {}
     for line in manifest_text.splitlines():
         digest, sep, rel = line.partition("  ")
-        if not sep or not rel or not _HEX64.match(digest) or rel in listed:
+        if not sep or not rel or not _HEX64.fullmatch(digest) or rel in listed:
             return [f"malformed_manifest: {line!r}"]
         listed[rel] = digest
     actual = set(_files(pack))
@@ -83,22 +83,30 @@ def _check_source(pack: Path) -> list[str]:
     problems: list[str] = []
     if not isinstance(data["repo"], str) or not data["repo"]:
         problems.append("source_repo")
-    schema_version = data["schema_version"]
-    if (
-        not isinstance(schema_version, int)
-        or isinstance(schema_version, bool)
-        or schema_version < 1
-    ):
-        problems.append("source_schema_version")
-    if not isinstance(data["commit"], str) or not _COMMIT.match(
-        data["commit"]
-    ):
+    commit_ok = isinstance(data["commit"], str) and bool(
+        _COMMIT.fullmatch(data["commit"])
+    )
+    if not commit_ok:
         problems.append("source_commit")
-    if not isinstance(data["path"], str) or not _REL_PATH.match(data["path"]):
+    path_ok = isinstance(data["path"], str) and bool(
+        _REL_PATH.fullmatch(data["path"])
+    )
+    if not path_ok:
         problems.append("source_path")
-    if not isinstance(data["manifest_sha256"], str) or not _HEX64.match(
-        data["manifest_sha256"]
-    ):
+    schema_version = data["schema_version"]
+    version_ok = (
+        isinstance(schema_version, int)
+        and not isinstance(schema_version, bool)
+        and schema_version >= 1
+    )
+    if version_ok and path_ok:
+        version_ok = schema_version == int(data["path"].rsplit("/v", 1)[1])
+    if not version_ok:
+        problems.append("source_schema_version")
+    manifest_ok = isinstance(data["manifest_sha256"], str) and bool(
+        _HEX64.fullmatch(data["manifest_sha256"])
+    )
+    if not manifest_ok:
         problems.append("source_manifest_sha256")
     manifest = pack / MANIFEST_NAME
     if (
@@ -129,13 +137,15 @@ def vendor_from_git(
     dest: Path,
 ) -> None:
     """Copy ``pack_path`` at ``commit`` into ``dest`` and pin it."""
-    if not _REL_PATH.match(pack_path):
+    if not isinstance(pack_path, str) or not _REL_PATH.fullmatch(pack_path):
         raise ValueError(f"invalid pack_path: {pack_path!r}")
     if not isinstance(repo_name, str) or not repo_name:
         raise ValueError(f"invalid repo_name: {repo_name!r}")
     version = int(pack_path.rsplit("/v", 1)[1])
     full = _git(source_repo, "rev-parse", "--verify", f"{commit}^{{commit}}")
     sha = full.decode("utf-8").strip()
+    if not _COMMIT.fullmatch(sha):
+        raise ValueError(f"invalid resolved commit: {sha!r}")
     names = (
         _git(source_repo, "ls-tree", "-r", "--name-only", sha, "--", pack_path)
         .decode("utf-8")
@@ -143,10 +153,25 @@ def vendor_from_git(
     )
     if not names:
         raise ValueError(f"no files at {pack_path} in {sha}")
-    for name in names:
-        target = dest / Path(name).relative_to(pack_path)
+    files = [
+        (
+            Path(name).relative_to(pack_path),
+            _git(source_repo, "show", f"{sha}:{name}"),
+        )
+        for name in names
+    ]
+    keep = {rel.as_posix() for rel, _ in files} | {SOURCE_NAME}
+    if dest.is_dir():
+        for existing in sorted(dest.rglob("*"), reverse=True):
+            if existing.is_file() or existing.is_symlink():
+                if existing.relative_to(dest).as_posix() not in keep:
+                    existing.unlink()
+            elif existing.is_dir() and not any(existing.iterdir()):
+                existing.rmdir()
+    for rel, content in files:
+        target = dest / rel
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(_git(source_repo, "show", f"{sha}:{name}"))
+        target.write_bytes(content)
     source = {
         "repo": repo_name,
         "path": pack_path,

@@ -1,6 +1,6 @@
 {
-  "commit": "9fdea6f21c48e584e5db52f710bda518c24ea9e0",
-  "manifest_sha256": "3dfaaa35336154565249f43a479afa51001b74773f459072e68ffd18e4875496",
+  "commit": "ad81d6812ab2dcaa83136453d35b7db6782c3ccb",
+  "manifest_sha256": "a25c74801e8a313d0b7fbbd6d27a3065a5e18ac1a33390278d7110338ab2a0fd",
   "path": "docs/contracts/candidate-snapshot/v1",
   "repo": "Phytomni-Bot",
   "schema_version": 1
