@@ -129,3 +129,112 @@ def write_candidate_snapshot_tables(
     )
     written[MANIFEST_NAME] = manifest_path
     return written
+
+
+_MANIFEST_KEYS = {"manifest_version", "contract", "snapshot", "tables"}
+
+
+def _load_manifest(directory: Path) -> dict[str, Any]:
+    try:
+        manifest = audit_common.load_strict_json_bytes(
+            (directory / MANIFEST_NAME).read_bytes()
+        )
+    except (OSError, audit_common.StrictJsonError) as exc:
+        raise csc.ContractError("tsv_manifest_invalid", MANIFEST_NAME) from exc
+    if (
+        not isinstance(manifest, dict)
+        or set(manifest) != _MANIFEST_KEYS
+        or type(manifest["manifest_version"]) is not int
+        or manifest["manifest_version"] != MANIFEST_VERSION
+        or manifest["contract"] != CONTRACT
+        or not isinstance(manifest["snapshot"], dict)
+        or not isinstance(manifest["tables"], dict)
+        or set(manifest["tables"]) != set(TABLES)
+        or set(_SORT_KEY) & set(manifest["snapshot"])
+        or not set(META_COLUMNS) <= set(manifest["snapshot"])
+    ):
+        raise csc.ContractError("tsv_manifest_invalid", MANIFEST_NAME)
+    for name, info in manifest["tables"].items():
+        where = f"tables.{name}"
+        if not isinstance(info, dict) or set(info) != {"rows", "sha256"}:
+            raise csc.ContractError("tsv_manifest_invalid", where)
+        if type(info["rows"]) is not int or info["rows"] < 0:
+            raise csc.ContractError("tsv_manifest_invalid", where + ".rows")
+        try:
+            audit_common.validate_sha256_hex(info["sha256"])
+        except ValueError as exc:
+            raise csc.ContractError(
+                "tsv_manifest_invalid", where + ".sha256"
+            ) from exc
+    return manifest
+
+
+def _decode_cell(cell: str, where: str) -> Any:
+    try:
+        value = audit_common.load_strict_json_bytes(cell.encode("utf-8"))
+    except audit_common.StrictJsonError as exc:
+        raise csc.ContractError("tsv_cell_invalid", where) from exc
+    if isinstance(value, (dict, list)) or encode_cell(value) != cell:
+        raise csc.ContractError("tsv_cell_invalid", where)
+    return value
+
+
+def _read_table(
+    directory: Path,
+    name: str,
+    info: Any,
+    meta: dict[str, Any],
+) -> list[dict[str, Any]]:
+    array, columns = TABLES[name]
+    try:
+        data = (directory / name).read_bytes()
+    except OSError as exc:
+        raise csc.ContractError("tsv_missing_table", name) from exc
+    if audit_common.sha256_bytes(data) != info["sha256"]:
+        raise csc.ContractError("tsv_digest_mismatch", name)
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise csc.ContractError("tsv_cell_invalid", name) from exc
+    if not text.endswith("\n"):
+        raise csc.ContractError("tsv_cell_invalid", name)
+    # Split on LF only: str.splitlines() would also break at U+2028.
+    lines = text[:-1].split("\n")
+    header = _header(columns)
+    if tuple(lines[0].split("\t")) != header:
+        raise csc.ContractError("tsv_header_mismatch", name)
+    body = lines[1:]
+    if len(body) != info["rows"]:
+        raise csc.ContractError("tsv_row_count_mismatch", name)
+    rows: list[dict[str, Any]] = []
+    for number, line in enumerate(body, start=2):
+        where = f"{name}:{number}"
+        cells = line.split("\t")
+        if len(cells) != len(header):
+            raise csc.ContractError("tsv_cell_invalid", where)
+        record = dict(
+            zip(header, (_decode_cell(cell, where) for cell in cells))
+        )
+        if any(record[key] != meta[key] for key in META_COLUMNS):
+            raise csc.ContractError("tsv_metadata_mismatch", where)
+        rows.append({column: record[column] for column in columns})
+    keys = [row[_SORT_KEY[array]] for row in rows]
+    integers = all(
+        isinstance(key, int) and not isinstance(key, bool) for key in keys
+    )
+    if integers and keys != sorted(keys):
+        raise csc.ContractError("tsv_order_mismatch", name)
+    return rows
+
+
+def read_candidate_snapshot_tables(directory: Path) -> dict[str, Any]:
+    """Rebuild the snapshot from its tables and validate it again."""
+    directory = Path(directory)
+    manifest = _load_manifest(directory)
+    meta = manifest["snapshot"]
+    doc: dict[str, Any] = dict(meta)
+    for name, (array, _columns) in TABLES.items():
+        doc[array] = _read_table(
+            directory, name, manifest["tables"][name], meta
+        )
+    return csc.validate_candidate_snapshot_document(doc)
