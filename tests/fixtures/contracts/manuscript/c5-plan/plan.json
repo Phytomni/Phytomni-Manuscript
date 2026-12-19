@@ -1,0 +1,265 @@
+{
+  "arms": [
+    {
+      "arm_id": "arm-alpha",
+      "arm_label_private": "Synthetic core baseline arm A",
+      "entry_mode": "direct_agent",
+      "evidence_mode": "none",
+      "execution_mode": "controlled_experiment",
+      "intervention_scope": "full_workflow",
+      "model_profile": "synth-model-a",
+      "randomness_protocol": "seed_controlled",
+      "requested_config": "cfg-chat-a-v1",
+      "stage_key": null,
+      "workflow_profile": "chat-direct-v1"
+    },
+    {
+      "arm_id": "arm-beta",
+      "arm_label_private": "Synthetic core candidate arm B",
+      "entry_mode": "direct_agent",
+      "evidence_mode": "none",
+      "execution_mode": "controlled_experiment",
+      "intervention_scope": "full_workflow",
+      "model_profile": "synth-model-b",
+      "randomness_protocol": "seed_controlled",
+      "requested_config": "cfg-chat-b-v1",
+      "stage_key": null,
+      "workflow_profile": "chat-direct-v1"
+    },
+    {
+      "arm_id": "arm-data-bot",
+      "arm_label_private": "Synthetic Bot Data product chain arm",
+      "entry_mode": "direct_agent",
+      "evidence_mode": "fixed_evidence",
+      "execution_mode": "controlled_experiment",
+      "intervention_scope": "none",
+      "model_profile": "synth-model-b",
+      "randomness_protocol": "seed_controlled",
+      "requested_config": "cfg-bot-data-v1",
+      "stage_key": null,
+      "workflow_profile": "data-product-v1"
+    },
+    {
+      "arm_id": "arm-gamma",
+      "arm_label_private": "Synthetic Manuscript external NL2SQL control arm C",
+      "entry_mode": "direct_agent",
+      "evidence_mode": "fixed_evidence",
+      "execution_mode": "controlled_experiment",
+      "intervention_scope": "external_nl2sql",
+      "model_profile": "synth-nl2sql-v1",
+      "randomness_protocol": "seed_controlled",
+      "requested_config": "cfg-man-nl2sql-v1",
+      "stage_key": null,
+      "workflow_profile": "manuscript-nl2sql-v1"
+    }
+  ],
+  "batches": [
+    "batch-1"
+  ],
+  "cells": [
+    {
+      "arm_id": "arm-alpha",
+      "batch_id": "batch-1",
+      "cell_id": "cell-core-a-r1",
+      "cohort_tier": "core",
+      "executor_repo": "bot",
+      "replicate_id": "rep-1",
+      "sampling_rule_id": null,
+      "scenario_id": "sc-chat-001",
+      "seed_requested": 101
+    },
+    {
+      "arm_id": "arm-alpha",
+      "batch_id": "batch-1",
+      "cell_id": "cell-core-a-r2",
+      "cohort_tier": "core",
+      "executor_repo": "bot",
+      "replicate_id": "rep-2",
+      "sampling_rule_id": null,
+      "scenario_id": "sc-chat-001",
+      "seed_requested": 102
+    },
+    {
+      "arm_id": "arm-beta",
+      "batch_id": "batch-1",
+      "cell_id": "cell-core-b-r1",
+      "cohort_tier": "core",
+      "executor_repo": "bot",
+      "replicate_id": "rep-1",
+      "sampling_rule_id": null,
+      "scenario_id": "sc-chat-001",
+      "seed_requested": 101
+    },
+    {
+      "arm_id": "arm-beta",
+      "batch_id": "batch-1",
+      "cell_id": "cell-core-b-r2",
+      "cohort_tier": "core",
+      "executor_repo": "bot",
+      "replicate_id": "rep-2",
+      "sampling_rule_id": null,
+      "scenario_id": "sc-chat-001",
+      "seed_requested": 102
+    },
+    {
+      "arm_id": "arm-data-bot",
+      "batch_id": "batch-1",
+      "cell_id": "cell-ext-b-r1",
+      "cohort_tier": "stratified_extension",
+      "executor_repo": "bot",
+      "replicate_id": "rep-1",
+      "sampling_rule_id": "strat-data-v1",
+      "scenario_id": "sc-data-ext-001",
+      "seed_requested": 201
+    },
+    {
+      "arm_id": "arm-gamma",
+      "batch_id": "batch-1",
+      "cell_id": "cell-ext-g-r1",
+      "cohort_tier": "stratified_extension",
+      "executor_repo": "manuscript",
+      "replicate_id": "rep-1",
+      "sampling_rule_id": "strat-data-v1",
+      "scenario_id": "sc-data-ext-001",
+      "seed_requested": 201
+    }
+  ],
+  "comparisons": [
+    {
+      "allowed_changed_fields": [
+        "bound_model",
+        "deployment_verified_version"
+      ],
+      "applicable_stages": [
+        "chat_generate"
+      ],
+      "arm_a_id": "arm-alpha",
+      "arm_b_id": "arm-beta",
+      "comparison_id": "cmp-core-model",
+      "comparison_unit": "single_turn",
+      "expected_direction": "two_sided",
+      "non_target_constraints": [
+        "budget_policy_equal",
+        "evidence_mode_equal",
+        "workflow_profile_equal"
+      ],
+      "planned_cell_pairs": [
+        {
+          "left_cell_id": "cell-core-a-r1",
+          "right_cell_id": "cell-core-b-r1"
+        },
+        {
+          "left_cell_id": "cell-core-a-r2",
+          "right_cell_id": "cell-core-b-r2"
+        }
+      ],
+      "target_factor": "model"
+    },
+    {
+      "allowed_changed_fields": [
+        "nl2sql_service_version",
+        "workflow_profile"
+      ],
+      "applicable_stages": [
+        "data_nl2sql"
+      ],
+      "arm_a_id": "arm-data-bot",
+      "arm_b_id": "arm-gamma",
+      "comparison_id": "cmp-ext-nl2sql",
+      "comparison_unit": "single_turn",
+      "expected_direction": "two_sided",
+      "non_target_constraints": [
+        "budget_policy_equal",
+        "evidence_mode_equal",
+        "question_id_equal"
+      ],
+      "planned_cell_pairs": [
+        {
+          "left_cell_id": "cell-ext-b-r1",
+          "right_cell_id": "cell-ext-g-r1"
+        }
+      ],
+      "target_factor": "nl2sql_service"
+    }
+  ],
+  "evaluation_protocol": {
+    "blinding_version": "blind-v1",
+    "evaluation_form": "single_answer",
+    "protocol_version": "eval-proto-v1",
+    "scorer_version": "scorer-v1"
+  },
+  "experiment_id": "exp-c5-synth-001",
+  "plan_digest": "b18e8bea40dad85e0a2230bc419f89576b0121d79e295e8d1b45fd9aa9253d16",
+  "plan_protocol_version": "c5-plan-v1",
+  "plan_version": "plan-v1",
+  "retry_and_output_rules": {
+    "allow_unplanned_rerun": false,
+    "canonical_output_role": "final_answer",
+    "max_business_attempts": 2
+  },
+  "scenarios": [
+    {
+      "budget_policy": {
+        "max_turns": 1,
+        "scenario_tool_cap": 0,
+        "turn_tool_cap": 0,
+        "unit": "actual_outbound_attempt"
+      },
+      "gold": {
+        "answer_key": "synth-gold-chat-001",
+        "expected_fact": "synthetic-fact-alpha"
+      },
+      "initial_goal_digest": "1111111111111111111111111111111111111111111111111111111111111111",
+      "initial_goal_id": "goal-chat-001",
+      "input_source_stratum": "independent",
+      "material_refs": [],
+      "question_id": "q-synth-001",
+      "reviewers": [
+        "rev-synth-01",
+        "rev-synth-02"
+      ],
+      "scenario_id": "sc-chat-001",
+      "script_digest": null,
+      "script_rules": null
+    },
+    {
+      "budget_policy": {
+        "max_turns": 2,
+        "scenario_tool_cap": 3,
+        "turn_tool_cap": 2,
+        "unit": "actual_outbound_attempt"
+      },
+      "gold": {
+        "answer_key": "synth-gold-data-001",
+        "expected_row_count": 2
+      },
+      "initial_goal_digest": "2222222222222222222222222222222222222222222222222222222222222222",
+      "initial_goal_id": "goal-data-001",
+      "input_source_stratum": "independent",
+      "material_refs": [
+        "mat-schema-v1",
+        "mat-table-spec-v1"
+      ],
+      "question_id": "q-synth-data-001",
+      "reviewers": [
+        "rev-synth-01"
+      ],
+      "scenario_id": "sc-data-ext-001",
+      "script_digest": "3333333333333333333333333333333333333333333333333333333333333333",
+      "script_rules": {
+        "branch_priority": [
+          "clarify_schema",
+          "stop_on_ambiguity"
+        ],
+        "max_in_turn_supplements": 1,
+        "stop_on_uncovered_branch": true
+      }
+    }
+  ],
+  "schema_version": 1,
+  "stopping_rules": {
+    "halt_on_budget_unknown": true,
+    "halt_on_drift": true,
+    "max_consecutive_infra_failures": 3
+  }
+}

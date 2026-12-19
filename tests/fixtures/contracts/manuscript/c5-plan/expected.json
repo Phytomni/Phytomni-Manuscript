@@ -1,0 +1,47 @@
+{
+  "assigned_cell_set_digest": "4161b92b79e352c5533cf7e70cc1e7ab3207a33bfe63849c054242ed06b50b66",
+  "bot_arm_ids": [
+    "arm-alpha",
+    "arm-beta",
+    "arm-data-bot"
+  ],
+  "bot_cell_ids": [
+    "cell-core-a-r1",
+    "cell-core-a-r2",
+    "cell-core-b-r1",
+    "cell-core-b-r2",
+    "cell-ext-b-r1"
+  ],
+  "bot_scenario_ids": [
+    "sc-chat-001",
+    "sc-data-ext-001"
+  ],
+  "expected_comparison_count": 2,
+  "forbidden_keys_absent": true,
+  "manuscript_cell_ids": [
+    "cell-ext-g-r1"
+  ],
+  "plan_digest": "b18e8bea40dad85e0a2230bc419f89576b0121d79e295e8d1b45fd9aa9253d16",
+  "projection_digest": "32a593352b2a0a977027b7038d22031905c2b3a2812467c634cb1181b0e0d799",
+  "trust_lock_sample": {
+    "allowed_scope": "offline_synthetic",
+    "authority_generation": 1,
+    "batch_id": "batch-1",
+    "contract_version": 1,
+    "def_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "executor_repo": "bot",
+    "experiment_id": "exp-c5-synth-001",
+    "holder_ref": "holder-synth-bot-01",
+    "observation_id": "obs-synth-001",
+    "plan_digest": "b18e8bea40dad85e0a2230bc419f89576b0121d79e295e8d1b45fd9aa9253d16",
+    "plan_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "producer_sha": "cccccccccccccccccccccccccccccccccccccccc",
+    "projection_digest": "32a593352b2a0a977027b7038d22031905c2b3a2812467c634cb1181b0e0d799",
+    "projection_protocol_version": "c5-plan-v1",
+    "reader_sha": "dddddddddddddddddddddddddddddddddddddddd",
+    "revoked": false,
+    "schema_version": 1,
+    "valid_from_ts": "2026-12-19T00:00:00.000Z",
+    "valid_until_ts": "2026-12-26T00:00:00.000Z"
+  }
+}
