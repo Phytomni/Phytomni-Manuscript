@@ -1,0 +1,8 @@
+{
+  "batch_id": "batch-roles-witness",
+  "batch_revision": 1,
+  "experiment_id": "exp:2026-c5-v1",
+  "manifest_sha256": "30ce59aed502d523118e21a421912c70a6d7ae9db83847e4d8d325f117a53eb9",
+  "observation_id": "obs-2026-01",
+  "schema_version": 1
+}

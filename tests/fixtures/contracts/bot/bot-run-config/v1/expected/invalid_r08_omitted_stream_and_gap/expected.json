@@ -1,0 +1,9 @@
+{
+  "case_kind": "invalid",
+  "expected_error_code": "stream_seq_gap",
+  "expected_error_path_prefix": "events[1].seq",
+  "omitted_stream_ids": [
+    "stream-failed-02"
+  ],
+  "valid": false
+}

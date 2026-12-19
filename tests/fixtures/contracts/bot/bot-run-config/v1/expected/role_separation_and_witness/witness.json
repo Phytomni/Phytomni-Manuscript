@@ -1,0 +1,27 @@
+{
+  "batch_id": "batch-roles-witness",
+  "experiment_id": "exp:2026-c5-v1",
+  "observed_dispatches": [
+    "disp-01",
+    "disp-02",
+    "disp-gw-01",
+    "disp-leaf-01",
+    "disp-leaf-02"
+  ],
+  "schema_version": 1,
+  "stream_directory": [
+    {
+      "cell_id": "cell-01",
+      "last_seq": 3,
+      "producer_id": "bot-worker-1",
+      "stream_id": "stream-01"
+    },
+    {
+      "cell_id": "cell-02",
+      "last_seq": 0,
+      "producer_id": "bot-worker-1",
+      "stream_id": "stream-empty-02"
+    }
+  ],
+  "witness_ref": "wit-batch-roles-witness"
+}

@@ -1,0 +1,8 @@
+{
+  "batch_id": "batch-branch-rerank",
+  "batch_revision": 1,
+  "experiment_id": "exp:2026-c5-v1",
+  "manifest_sha256": "f2b8dbbafcc6823d658f5b87bb58ce1a0c7371b249e8d08518e80343ca8c2b74",
+  "observation_id": "obs-2026-01",
+  "schema_version": 1
+}

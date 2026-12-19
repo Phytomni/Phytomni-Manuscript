@@ -1,0 +1,24 @@
+{
+  "batch_id": "batch-inv-r08",
+  "experiment_id": "exp:2026-c5-v1",
+  "observed_dispatches": [
+    "disp-01",
+    "disp-failed-01"
+  ],
+  "schema_version": 1,
+  "stream_directory": [
+    {
+      "cell_id": "cell-01",
+      "last_seq": 3,
+      "producer_id": "bot-worker-1",
+      "stream_id": "stream-01"
+    },
+    {
+      "cell_id": "cell-01",
+      "last_seq": 1,
+      "producer_id": "bot-worker-1",
+      "stream_id": "stream-failed-02"
+    }
+  ],
+  "witness_ref": "wit-batch-inv-r08"
+}

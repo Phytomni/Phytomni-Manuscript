@@ -1,0 +1,6 @@
+{
+  "case_kind": "invalid",
+  "expected_error_code": "non_canonical_bytes",
+  "expected_error_path_prefix": "manifest.files[0]",
+  "valid": false
+}

@@ -1,0 +1,8 @@
+{
+  "batch_id": "batch-inv-s21",
+  "batch_revision": 1,
+  "experiment_id": "exp:2026-c5-v1",
+  "manifest_sha256": "ec9474b5c6dd65c14d4eb899d89d9955078927a380d3fc47202552ee2542deb6",
+  "observation_id": "obs-2026-01",
+  "schema_version": 1
+}

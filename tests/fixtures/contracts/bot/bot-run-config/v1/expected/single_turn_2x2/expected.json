@@ -1,0 +1,47 @@
+{
+  "assertions": {
+    "s21_run_id": "run-01",
+    "s21_unicode_visible_input": {
+      "context_digest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "evidence_snapshot": null,
+      "materials": [
+        "e5ebc4a97bb7ed3b7ddce9b57dbd4a3b7ee48a228022503a6ad7cd99c84c1cd5",
+        "6dde0e28f32f5db82901d209ff5700e2affa3d3514c55f773168290ff6976fad"
+      ],
+      "question": "水稻抗旱关键基因有哪些？"
+    },
+    "s22_equal_effective_distinct_receipt": [
+      "run-01",
+      "run-02"
+    ],
+    "s8_same_requested_distinct_effective": [
+      "run-01",
+      "run-03"
+    ]
+  },
+  "case_kind": "valid",
+  "run_digests": {
+    "run-01": {
+      "effective_config_digest": "1bd322e63c4b05b25f627c620f6e7e3d8554f7bb3aa6080d02eac951a8f6da27",
+      "run_receipt_digest": "181ae5e2c7692a8e90457b3c6339ea73e78e9b821e005ef300a97c9986db1ba8"
+    },
+    "run-02": {
+      "effective_config_digest": "1bd322e63c4b05b25f627c620f6e7e3d8554f7bb3aa6080d02eac951a8f6da27",
+      "run_receipt_digest": "8b84f20b118a5bfdfebbb499b4e14b5227c7218cbdb4600601f686fd74bc2b8f"
+    },
+    "run-03": {
+      "effective_config_digest": "36599c61d765d5416731cfe8674b9b1cc18a030bc1337d967573d3b685935a35",
+      "run_receipt_digest": "66c4b4317ab6631c20ed2f1c95e832dcbcdbecd34f68535fe0728807d0c04eaa"
+    },
+    "run-04": {
+      "effective_config_digest": "7ba74a75dbb33bbd7a8211270a0ded1c85149d6788db8c2ac280b931d55d3d39",
+      "run_receipt_digest": "1f0e56804bba7902124d3b64f80bcc27bb628564fc4624b6d63d2ba5ada027fd"
+    },
+    "run-05": {
+      "effective_config_digest": "9fca6a006059f569d72660a724955dc711c460d7bd32c093dd6bc07920baed4c",
+      "run_receipt_digest": "7ee2a24a0e270bd877937ddd5c3c4144d0f727872805bd44789985cbedcc0069"
+    }
+  },
+  "scenario_count": 5,
+  "valid": true
+}

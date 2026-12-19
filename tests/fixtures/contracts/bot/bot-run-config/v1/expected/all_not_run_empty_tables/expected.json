@@ -1,0 +1,17 @@
+{
+  "assertions": {
+    "empty_tables": [
+      "turns.jsonl",
+      "runs.jsonl",
+      "stages.jsonl",
+      "work_units.jsonl",
+      "attempts.jsonl",
+      "events.jsonl"
+    ],
+    "not_run_cell_id": "cell-01"
+  },
+  "case_kind": "valid",
+  "run_digests": {},
+  "scenario_count": 1,
+  "valid": true
+}

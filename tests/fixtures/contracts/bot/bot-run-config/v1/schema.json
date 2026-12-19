@@ -1,0 +1,2667 @@
+{
+  "$defs": {
+    "AttemptRecordV1": {
+      "additionalProperties": false,
+      "description": "One tracked outbound attempt inside a work unit.",
+      "properties": {
+        "attempt_no": {
+          "minimum": 1,
+          "title": "Attempt No",
+          "type": "integer"
+        },
+        "bound_model": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Bound Model"
+        },
+        "business_attempt_no": {
+          "minimum": 1,
+          "title": "Business Attempt No",
+          "type": "integer"
+        },
+        "call_category": {
+          "enum": [
+            "model",
+            "retrieval",
+            "external_rerank",
+            "nl2sql",
+            "database",
+            "tool",
+            "relay_gateway"
+          ],
+          "title": "Call Category",
+          "type": "string"
+        },
+        "call_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Call Id",
+          "type": "string"
+        },
+        "cell_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Cell Id",
+          "type": "string"
+        },
+        "counts_against_tool_budget": {
+          "title": "Counts Against Tool Budget",
+          "type": "boolean"
+        },
+        "data_snapshot_version": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Data Snapshot Version"
+        },
+        "deployment_evidence_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Deployment Evidence Digest"
+        },
+        "deployment_verified_version": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Deployment Verified Version"
+        },
+        "dispatch_confirmation": {
+          "enum": [
+            "reserved_unconfirmed",
+            "confirmed_sent",
+            "proved_unsent",
+            "send_unknown"
+          ],
+          "title": "Dispatch Confirmation",
+          "type": "string"
+        },
+        "dispatch_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Dispatch Id",
+          "type": "string"
+        },
+        "error_code": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Error Code"
+        },
+        "experiment_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Experiment Id",
+          "type": "string"
+        },
+        "external_rerank": {
+          "$ref": "#/$defs/RerankStateV1"
+        },
+        "finished_ts": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Finished Ts"
+        },
+        "generation_params": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GenerationParamsV1"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "internal_rerank": {
+          "$ref": "#/$defs/RerankStateV1"
+        },
+        "missing_evidence_reasons": {
+          "items": {
+            "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+            "type": "string"
+          },
+          "title": "Missing Evidence Reasons",
+          "type": "array"
+        },
+        "model_fallback_reason": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Model Fallback Reason"
+        },
+        "outcome": {
+          "enum": [
+            "succeeded",
+            "failed",
+            "cancelled",
+            "timed_out",
+            "unknown",
+            "unconfirmed"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "parent_call_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Parent Call Id"
+        },
+        "policy_deviation_codes": {
+          "items": {
+            "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+            "type": "string"
+          },
+          "title": "Policy Deviation Codes",
+          "type": "array"
+        },
+        "reported_model": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reported Model"
+        },
+        "request_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Request Digest"
+        },
+        "requested_model": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Requested Model"
+        },
+        "response_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Response Digest"
+        },
+        "retrieval_mode": {
+          "enum": [
+            "none",
+            "fixed",
+            "lexical",
+            "semantic",
+            "hybrid",
+            "unknown"
+          ],
+          "title": "Retrieval Mode",
+          "type": "string"
+        },
+        "retrieval_scope_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Retrieval Scope Digest"
+        },
+        "role_key": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Role Key",
+          "type": "string"
+        },
+        "run_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seed_sent": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Seed Sent"
+        },
+        "seed_verification": {
+          "enum": [
+            "not_applicable",
+            "verified",
+            "echo_only",
+            "unverified",
+            "unsupported"
+          ],
+          "title": "Seed Verification",
+          "type": "string"
+        },
+        "service_version": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Service Version"
+        },
+        "stage_entry_seq": {
+          "minimum": 1,
+          "title": "Stage Entry Seq",
+          "type": "integer"
+        },
+        "stage_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Stage Id",
+          "type": "string"
+        },
+        "stage_order": {
+          "minimum": 0,
+          "title": "Stage Order",
+          "type": "integer"
+        },
+        "started_ts": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+          "title": "Started Ts",
+          "type": "string"
+        },
+        "turn_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Turn Id",
+          "type": "string"
+        },
+        "turn_seq": {
+          "minimum": 1,
+          "title": "Turn Seq",
+          "type": "integer"
+        },
+        "unit_index": {
+          "minimum": 0,
+          "title": "Unit Index",
+          "type": "integer"
+        },
+        "usage": {
+          "$ref": "#/$defs/ResourceUsageV1"
+        },
+        "work_unit_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Work Unit Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "experiment_id",
+        "cell_id",
+        "turn_id",
+        "turn_seq",
+        "run_id",
+        "business_attempt_no",
+        "stage_id",
+        "stage_order",
+        "stage_entry_seq",
+        "work_unit_id",
+        "unit_index",
+        "role_key",
+        "call_id",
+        "attempt_no",
+        "dispatch_id",
+        "parent_call_id",
+        "call_category",
+        "counts_against_tool_budget",
+        "dispatch_confirmation",
+        "request_digest",
+        "response_digest",
+        "requested_model",
+        "bound_model",
+        "reported_model",
+        "deployment_verified_version",
+        "deployment_evidence_digest",
+        "model_fallback_reason",
+        "seed_sent",
+        "seed_verification",
+        "retrieval_mode",
+        "retrieval_scope_digest",
+        "internal_rerank",
+        "external_rerank",
+        "service_version",
+        "data_snapshot_version",
+        "generation_params",
+        "policy_deviation_codes",
+        "usage",
+        "started_ts",
+        "finished_ts",
+        "outcome",
+        "error_code",
+        "missing_evidence_reasons"
+      ],
+      "title": "AttemptRecordV1",
+      "type": "object"
+    },
+    "BatchManifestV1": {
+      "additionalProperties": false,
+      "description": "Immutable batch-revision manifest sealing all seven JSONL files.",
+      "properties": {
+        "assigned_cell_count": {
+          "minimum": 0,
+          "title": "Assigned Cell Count",
+          "type": "integer"
+        },
+        "assigned_cell_set_digest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Assigned Cell Set Digest",
+          "type": "string"
+        },
+        "batch_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Batch Id",
+          "type": "string"
+        },
+        "batch_revision": {
+          "minimum": 1,
+          "title": "Batch Revision",
+          "type": "integer"
+        },
+        "changed_cell_ids": {
+          "items": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "type": "string"
+          },
+          "title": "Changed Cell Ids",
+          "type": "array"
+        },
+        "contract_manifest_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Contract Manifest Sha256",
+          "type": "string"
+        },
+        "contract_name": {
+          "const": "bot-run-config",
+          "title": "Contract Name",
+          "type": "string"
+        },
+        "cutoff_ts": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+          "title": "Cutoff Ts",
+          "type": "string"
+        },
+        "executor_repo": {
+          "const": "bot",
+          "title": "Executor Repo",
+          "type": "string"
+        },
+        "experiment_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Experiment Id",
+          "type": "string"
+        },
+        "exported_ts": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+          "title": "Exported Ts",
+          "type": "string"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/FileEntryV1"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "observation_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Observation Id",
+          "type": "string"
+        },
+        "plan_digest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Plan Digest",
+          "type": "string"
+        },
+        "prior_manifest_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Prior Manifest Sha256"
+        },
+        "prior_observation_manifest_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Prior Observation Manifest Sha256"
+        },
+        "producer_commit": {
+          "pattern": "^[a-f0-9]{40}$",
+          "title": "Producer Commit",
+          "type": "string"
+        },
+        "projection_digest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Projection Digest",
+          "type": "string"
+        },
+        "revision_evidence_refs": {
+          "items": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "type": "string"
+          },
+          "title": "Revision Evidence Refs",
+          "type": "array"
+        },
+        "revision_reason": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Revision Reason"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "stream_watermarks": {
+          "items": {
+            "$ref": "#/$defs/StreamWatermarkV1"
+          },
+          "title": "Stream Watermarks",
+          "type": "array"
+        },
+        "witness_manifest_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Witness Manifest Sha256",
+          "type": "string"
+        },
+        "witness_ref": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Witness Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "contract_name",
+        "contract_manifest_sha256",
+        "producer_commit",
+        "experiment_id",
+        "executor_repo",
+        "plan_digest",
+        "projection_digest",
+        "observation_id",
+        "batch_id",
+        "batch_revision",
+        "prior_manifest_sha256",
+        "prior_observation_manifest_sha256",
+        "revision_reason",
+        "revision_evidence_refs",
+        "changed_cell_ids",
+        "cutoff_ts",
+        "exported_ts",
+        "witness_ref",
+        "witness_manifest_sha256",
+        "stream_watermarks",
+        "assigned_cell_set_digest",
+        "assigned_cell_count",
+        "files"
+      ],
+      "title": "BatchManifestV1",
+      "type": "object"
+    },
+    "BudgetPolicyV1": {
+      "additionalProperties": false,
+      "description": "Frozen per-turn, per-scenario, and max-turn budget limits.",
+      "properties": {
+        "max_turns": {
+          "minimum": 1,
+          "title": "Max Turns",
+          "type": "integer"
+        },
+        "scenario_tool_cap": {
+          "minimum": 0,
+          "title": "Scenario Tool Cap",
+          "type": "integer"
+        },
+        "turn_tool_cap": {
+          "minimum": 0,
+          "title": "Turn Tool Cap",
+          "type": "integer"
+        },
+        "unit": {
+          "const": "actual_outbound_attempt",
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "turn_tool_cap",
+        "scenario_tool_cap",
+        "max_turns",
+        "unit"
+      ],
+      "title": "BudgetPolicyV1",
+      "type": "object"
+    },
+    "EventRecordV1": {
+      "additionalProperties": false,
+      "description": "One immutable causal event within a cell-scoped stream.",
+      "properties": {
+        "cache_source_scope": {
+          "anyOf": [
+            {
+              "enum": [
+                "same_cell",
+                "cross_arm",
+                "cross_replicate",
+                "external_run",
+                "unknown"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cache Source Scope"
+        },
+        "causal_refs": {
+          "items": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "type": "string"
+          },
+          "title": "Causal Refs",
+          "type": "array"
+        },
+        "cell_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Cell Id",
+          "type": "string"
+        },
+        "count_delta": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count Delta"
+        },
+        "dispatch_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Dispatch Id"
+        },
+        "event_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Event Id",
+          "type": "string"
+        },
+        "event_ts": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+          "title": "Event Ts",
+          "type": "string"
+        },
+        "event_type": {
+          "enum": [
+            "cache_hit",
+            "dedup_hit",
+            "budget_reserved",
+            "dispatch_confirmed",
+            "budget_settled",
+            "budget_released",
+            "rerank_degraded",
+            "approval_supplement",
+            "paused",
+            "resumed",
+            "handover",
+            "stopped",
+            "drift_detected",
+            "correction_note"
+          ],
+          "title": "Event Type",
+          "type": "string"
+        },
+        "evidence_ref": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Evidence Ref"
+        },
+        "experiment_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Experiment Id",
+          "type": "string"
+        },
+        "producer_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Producer Id",
+          "type": "string"
+        },
+        "reason_code": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason Code"
+        },
+        "recorded_ts": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Recorded Ts"
+        },
+        "role_key": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Role Key"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Run Id"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "stream_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Stream Id",
+          "type": "string"
+        },
+        "subject_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Subject Id",
+          "type": "string"
+        },
+        "subject_kind": {
+          "enum": [
+            "scenario",
+            "turn",
+            "run",
+            "stage",
+            "work_unit",
+            "attempt"
+          ],
+          "title": "Subject Kind",
+          "type": "string"
+        },
+        "supplement_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Supplement Seq"
+        },
+        "updated_input_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Updated Input Digest"
+        }
+      },
+      "required": [
+        "schema_version",
+        "experiment_id",
+        "cell_id",
+        "subject_kind",
+        "subject_id",
+        "run_id",
+        "role_key",
+        "producer_id",
+        "stream_id",
+        "seq",
+        "event_id",
+        "event_ts",
+        "recorded_ts",
+        "causal_refs",
+        "event_type",
+        "reason_code",
+        "dispatch_id",
+        "supplement_seq",
+        "updated_input_digest",
+        "cache_source_scope",
+        "count_delta",
+        "evidence_ref"
+      ],
+      "title": "EventRecordV1",
+      "type": "object"
+    },
+    "FileEntryV1": {
+      "additionalProperties": false,
+      "description": "Integrity entry for one JSONL table listed in the batch manifest.",
+      "properties": {
+        "byte_length": {
+          "minimum": 0,
+          "title": "Byte Length",
+          "type": "integer"
+        },
+        "path": {
+          "enum": [
+            "scenarios.jsonl",
+            "turns.jsonl",
+            "runs.jsonl",
+            "stages.jsonl",
+            "work_units.jsonl",
+            "attempts.jsonl",
+            "events.jsonl"
+          ],
+          "title": "Path",
+          "type": "string"
+        },
+        "row_count": {
+          "minimum": 0,
+          "title": "Row Count",
+          "type": "integer"
+        },
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "row_count",
+        "byte_length",
+        "sha256"
+      ],
+      "title": "FileEntryV1",
+      "type": "object"
+    },
+    "GenerationParamsV1": {
+      "additionalProperties": false,
+      "description": "Effective generation parameters (seed is tracked outside this model).",
+      "properties": {
+        "frequency_penalty": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Frequency Penalty"
+        },
+        "max_tokens": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Tokens"
+        },
+        "missing_evidence_reasons": {
+          "items": {
+            "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+            "type": "string"
+          },
+          "title": "Missing Evidence Reasons",
+          "type": "array"
+        },
+        "n": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "N"
+        },
+        "presence_penalty": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Presence Penalty"
+        },
+        "reasoning_effort": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reasoning Effort"
+        },
+        "response_format_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "text",
+                "json_object",
+                "json_schema"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Response Format Type"
+        },
+        "temperature": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature"
+        },
+        "top_p": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Top P"
+        }
+      },
+      "required": [
+        "temperature",
+        "top_p",
+        "frequency_penalty",
+        "presence_penalty",
+        "n",
+        "max_tokens",
+        "reasoning_effort",
+        "response_format_type",
+        "missing_evidence_reasons"
+      ],
+      "title": "GenerationParamsV1",
+      "type": "object"
+    },
+    "PromptTemplateRefV1": {
+      "additionalProperties": false,
+      "description": "Ordered prompt template identifier and raw-byte digest.",
+      "properties": {
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "template_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Template Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "template_id",
+        "sha256"
+      ],
+      "title": "PromptTemplateRefV1",
+      "type": "object"
+    },
+    "RerankStateV1": {
+      "additionalProperties": false,
+      "description": "Observed policy, raw status, and effective result for a rerank layer.",
+      "properties": {
+        "applicable": {
+          "title": "Applicable",
+          "type": "boolean"
+        },
+        "degraded_reason": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Degraded Reason"
+        },
+        "effective": {
+          "anyOf": [
+            {
+              "enum": [
+                "enabled",
+                "disabled",
+                "unknown"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Effective"
+        },
+        "policy": {
+          "anyOf": [
+            {
+              "enum": [
+                "on",
+                "off",
+                "auto",
+                "unknown"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Policy"
+        },
+        "raw_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "applied",
+                "explicit_off",
+                "degraded_off",
+                "unmet_unavailable",
+                "skipped_empty",
+                "unknown"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Raw Status"
+        }
+      },
+      "required": [
+        "applicable",
+        "policy",
+        "raw_status",
+        "effective",
+        "degraded_reason"
+      ],
+      "title": "RerankStateV1",
+      "type": "object"
+    },
+    "ResourceUsageV1": {
+      "additionalProperties": false,
+      "description": "Resource and outbound-attempt accounting without folding unknowns.",
+      "properties": {
+        "completion_tokens": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Completion Tokens"
+        },
+        "cost_usd": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cost Usd"
+        },
+        "duration_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Duration Ms"
+        },
+        "has_unknown_usage": {
+          "title": "Has Unknown Usage",
+          "type": "boolean"
+        },
+        "model_calls": {
+          "minimum": 0,
+          "title": "Model Calls",
+          "type": "integer"
+        },
+        "prompt_tokens": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Prompt Tokens"
+        },
+        "tool_attempts_charged": {
+          "minimum": 0,
+          "title": "Tool Attempts Charged",
+          "type": "integer"
+        },
+        "tool_attempts_pending": {
+          "minimum": 0,
+          "title": "Tool Attempts Pending",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tool_attempts_charged",
+        "tool_attempts_pending",
+        "model_calls",
+        "prompt_tokens",
+        "completion_tokens",
+        "cost_usd",
+        "duration_ms",
+        "has_unknown_usage"
+      ],
+      "title": "ResourceUsageV1",
+      "type": "object"
+    },
+    "RetryPolicyV1": {
+      "additionalProperties": false,
+      "description": "Frozen retry bound and named backoff strategy.",
+      "properties": {
+        "backoff": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Backoff",
+          "type": "string"
+        },
+        "max_attempts": {
+          "minimum": 1,
+          "title": "Max Attempts",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "max_attempts",
+        "backoff"
+      ],
+      "title": "RetryPolicyV1",
+      "type": "object"
+    },
+    "RunRecordV1": {
+      "additionalProperties": false,
+      "description": "One experimental run inside a turn with three frozen digests.",
+      "properties": {
+        "bot_run_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Bot Run Id"
+        },
+        "budget_policy": {
+          "$ref": "#/$defs/BudgetPolicyV1"
+        },
+        "business_attempt_no": {
+          "minimum": 1,
+          "title": "Business Attempt No",
+          "type": "integer"
+        },
+        "cell_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Cell Id",
+          "type": "string"
+        },
+        "effective_config_digest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Effective Config Digest",
+          "type": "string"
+        },
+        "evidence_mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "none",
+                "fixed_evidence",
+                "matched_retrieval_autonomous"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Evidence Mode"
+        },
+        "experiment_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Experiment Id",
+          "type": "string"
+        },
+        "input_digest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Input Digest",
+          "type": "string"
+        },
+        "missing_evidence_reasons": {
+          "items": {
+            "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+            "type": "string"
+          },
+          "title": "Missing Evidence Reasons",
+          "type": "array"
+        },
+        "non_attributable_reasons": {
+          "items": {
+            "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+            "type": "string"
+          },
+          "title": "Non Attributable Reasons",
+          "type": "array"
+        },
+        "observation_mode": {
+          "enum": [
+            "observed",
+            "synthetic",
+            "unknown"
+          ],
+          "title": "Observation Mode",
+          "type": "string"
+        },
+        "origin": {
+          "enum": [
+            "standalone",
+            "web"
+          ],
+          "title": "Origin",
+          "type": "string"
+        },
+        "output_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Output Digest"
+        },
+        "output_ref": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Output Ref"
+        },
+        "output_revision": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Output Revision"
+        },
+        "prior_run_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Prior Run Id"
+        },
+        "progress_state": {
+          "enum": [
+            "in_progress",
+            "paused",
+            "awaiting_reconciliation",
+            "terminal"
+          ],
+          "title": "Progress State",
+          "type": "string"
+        },
+        "randomness_protocol": {
+          "enum": [
+            "seed_controlled",
+            "natural_random"
+          ],
+          "title": "Randomness Protocol",
+          "type": "string"
+        },
+        "requested_config": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Requested Config",
+          "type": "string"
+        },
+        "run_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "run_receipt_digest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Run Receipt Digest",
+          "type": "string"
+        },
+        "run_role": {
+          "enum": [
+            "primary",
+            "retry",
+            "stage_replay",
+            "downstream_replay",
+            "derived_eval"
+          ],
+          "title": "Run Role",
+          "type": "string"
+        },
+        "run_status": {
+          "enum": [
+            "succeeded",
+            "failed",
+            "cancelled",
+            "timed_out",
+            "unknown"
+          ],
+          "title": "Run Status",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "seed_requested": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Seed Requested"
+        },
+        "submission_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Submission Id"
+        },
+        "turn_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Turn Id",
+          "type": "string"
+        },
+        "turn_seq": {
+          "minimum": 1,
+          "title": "Turn Seq",
+          "type": "integer"
+        },
+        "usage": {
+          "$ref": "#/$defs/ResourceUsageV1"
+        },
+        "workflow_profile": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Workflow Profile"
+        },
+        "workflow_version": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Workflow Version"
+        }
+      },
+      "required": [
+        "schema_version",
+        "experiment_id",
+        "cell_id",
+        "turn_id",
+        "turn_seq",
+        "run_id",
+        "run_role",
+        "business_attempt_no",
+        "prior_run_id",
+        "bot_run_id",
+        "origin",
+        "submission_id",
+        "requested_config",
+        "workflow_profile",
+        "workflow_version",
+        "evidence_mode",
+        "budget_policy",
+        "randomness_protocol",
+        "seed_requested",
+        "observation_mode",
+        "progress_state",
+        "run_status",
+        "output_ref",
+        "output_revision",
+        "output_digest",
+        "usage",
+        "missing_evidence_reasons",
+        "non_attributable_reasons",
+        "input_digest",
+        "effective_config_digest",
+        "run_receipt_digest"
+      ],
+      "title": "RunRecordV1",
+      "type": "object"
+    },
+    "ScenarioRecordV1": {
+      "additionalProperties": false,
+      "description": "One assigned planned cell record, including explicit not_run rows.",
+      "properties": {
+        "arm_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Arm Id",
+          "type": "string"
+        },
+        "budget_policy": {
+          "$ref": "#/$defs/BudgetPolicyV1"
+        },
+        "budget_violation": {
+          "title": "Budget Violation",
+          "type": "boolean"
+        },
+        "cell_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Cell Id",
+          "type": "string"
+        },
+        "entry_mode": {
+          "enum": [
+            "direct_agent",
+            "expert_auto"
+          ],
+          "title": "Entry Mode",
+          "type": "string"
+        },
+        "execution_mode": {
+          "enum": [
+            "product_baseline",
+            "controlled_experiment"
+          ],
+          "title": "Execution Mode",
+          "type": "string"
+        },
+        "experiment_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Experiment Id",
+          "type": "string"
+        },
+        "initial_goal_digest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Initial Goal Digest",
+          "type": "string"
+        },
+        "initial_goal_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Initial Goal Id",
+          "type": "string"
+        },
+        "input_source_stratum": {
+          "enum": [
+            "baseline",
+            "candidate",
+            "independent",
+            "none"
+          ],
+          "title": "Input Source Stratum",
+          "type": "string"
+        },
+        "progress_state": {
+          "enum": [
+            "not_run",
+            "in_progress",
+            "paused",
+            "awaiting_reconciliation",
+            "terminal"
+          ],
+          "title": "Progress State",
+          "type": "string"
+        },
+        "question_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Question Id",
+          "type": "string"
+        },
+        "replicate_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Replicate Id",
+          "type": "string"
+        },
+        "scenario_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Scenario Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "script_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Script Digest"
+        },
+        "shared_evidence_refs": {
+          "items": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "type": "string"
+          },
+          "title": "Shared Evidence Refs",
+          "type": "array"
+        },
+        "stop_or_unrun_reason": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Stop Or Unrun Reason"
+        },
+        "terminal_status": {
+          "anyOf": [
+            {
+              "enum": [
+                "succeeded",
+                "failed",
+                "cancelled",
+                "timed_out",
+                "unknown"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Terminal Status"
+        },
+        "usage": {
+          "$ref": "#/$defs/ResourceUsageV1"
+        }
+      },
+      "required": [
+        "schema_version",
+        "experiment_id",
+        "cell_id",
+        "scenario_id",
+        "question_id",
+        "replicate_id",
+        "arm_id",
+        "input_source_stratum",
+        "execution_mode",
+        "entry_mode",
+        "initial_goal_id",
+        "initial_goal_digest",
+        "script_digest",
+        "budget_policy",
+        "progress_state",
+        "terminal_status",
+        "stop_or_unrun_reason",
+        "usage",
+        "budget_violation",
+        "shared_evidence_refs"
+      ],
+      "title": "ScenarioRecordV1",
+      "type": "object"
+    },
+    "StageRecordV1": {
+      "additionalProperties": false,
+      "description": "One logical stage entry within a run.",
+      "properties": {
+        "aggregation_status": {
+          "enum": [
+            "not_applicable",
+            "complete",
+            "partial",
+            "substituted",
+            "failed",
+            "unknown"
+          ],
+          "title": "Aggregation Status",
+          "type": "string"
+        },
+        "business_attempt_no": {
+          "minimum": 1,
+          "title": "Business Attempt No",
+          "type": "integer"
+        },
+        "cache_identity": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cache Identity"
+        },
+        "cache_policy": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Cache Policy"
+        },
+        "cell_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Cell Id",
+          "type": "string"
+        },
+        "dedup_identity": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Dedup Identity"
+        },
+        "dedup_policy": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Dedup Policy"
+        },
+        "evidence_access_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Evidence Access Digest"
+        },
+        "evidence_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Evidence Digest"
+        },
+        "expected_unit_ids": {
+          "items": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+            "type": "string"
+          },
+          "title": "Expected Unit Ids",
+          "type": "array"
+        },
+        "expected_units_ref": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expected Units Ref"
+        },
+        "experiment_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Experiment Id",
+          "type": "string"
+        },
+        "external_rerank_policy": {
+          "anyOf": [
+            {
+              "enum": [
+                "on",
+                "off",
+                "auto",
+                "unknown"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "External Rerank Policy"
+        },
+        "internal_rerank_policy": {
+          "anyOf": [
+            {
+              "enum": [
+                "on",
+                "off",
+                "auto",
+                "unknown"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Internal Rerank Policy"
+        },
+        "missing_evidence_reasons": {
+          "items": {
+            "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+            "type": "string"
+          },
+          "title": "Missing Evidence Reasons",
+          "type": "array"
+        },
+        "network_access": {
+          "enum": [
+            "none",
+            "allowlisted",
+            "open",
+            "unknown"
+          ],
+          "title": "Network Access",
+          "type": "string"
+        },
+        "network_allowlist_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Network Allowlist Digest"
+        },
+        "non_target_service_config_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Non Target Service Config Digest"
+        },
+        "prompt_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Prompt Digest"
+        },
+        "prompt_templates": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/PromptTemplateRefV1"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Prompt Templates"
+        },
+        "retrieval_policy": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Retrieval Policy"
+        },
+        "retry_policy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RetryPolicyV1"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "run_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "stage_entry_seq": {
+          "minimum": 1,
+          "title": "Stage Entry Seq",
+          "type": "integer"
+        },
+        "stage_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Stage Id",
+          "type": "string"
+        },
+        "stage_input_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Stage Input Digest"
+        },
+        "stage_key": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Stage Key",
+          "type": "string"
+        },
+        "stage_order": {
+          "minimum": 0,
+          "title": "Stage Order",
+          "type": "integer"
+        },
+        "stage_output_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Stage Output Digest"
+        },
+        "stage_status": {
+          "enum": [
+            "not_reached",
+            "skipped",
+            "in_progress",
+            "paused",
+            "succeeded",
+            "failed",
+            "cancelled",
+            "timed_out",
+            "unknown"
+          ],
+          "title": "Stage Status",
+          "type": "string"
+        },
+        "tool_permissions": {
+          "anyOf": [
+            {
+              "items": {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Tool Permissions"
+        },
+        "turn_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Turn Id",
+          "type": "string"
+        },
+        "turn_seq": {
+          "minimum": 1,
+          "title": "Turn Seq",
+          "type": "integer"
+        },
+        "upstream_input_source": {
+          "enum": [
+            "live_parent",
+            "frozen_baseline",
+            "frozen_candidate",
+            "frozen_independent",
+            "initial_turn"
+          ],
+          "title": "Upstream Input Source",
+          "type": "string"
+        },
+        "upstream_section_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Upstream Section Digest"
+        }
+      },
+      "required": [
+        "schema_version",
+        "experiment_id",
+        "cell_id",
+        "turn_id",
+        "turn_seq",
+        "run_id",
+        "business_attempt_no",
+        "stage_id",
+        "stage_order",
+        "stage_entry_seq",
+        "stage_key",
+        "upstream_input_source",
+        "upstream_section_digest",
+        "stage_input_digest",
+        "stage_output_digest",
+        "evidence_digest",
+        "evidence_access_digest",
+        "prompt_templates",
+        "prompt_digest",
+        "tool_permissions",
+        "network_access",
+        "network_allowlist_digest",
+        "retry_policy",
+        "cache_policy",
+        "dedup_policy",
+        "cache_identity",
+        "dedup_identity",
+        "retrieval_policy",
+        "internal_rerank_policy",
+        "external_rerank_policy",
+        "non_target_service_config_digest",
+        "expected_unit_ids",
+        "expected_units_ref",
+        "stage_status",
+        "aggregation_status",
+        "missing_evidence_reasons"
+      ],
+      "title": "StageRecordV1",
+      "type": "object"
+    },
+    "StreamWatermarkV1": {
+      "additionalProperties": false,
+      "description": "Final event sequence watermark for one cell-scoped producer stream.",
+      "properties": {
+        "cell_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Cell Id",
+          "type": "string"
+        },
+        "last_seq": {
+          "minimum": 0,
+          "title": "Last Seq",
+          "type": "integer"
+        },
+        "producer_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Producer Id",
+          "type": "string"
+        },
+        "stream_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Stream Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cell_id",
+        "producer_id",
+        "stream_id",
+        "last_seq"
+      ],
+      "title": "StreamWatermarkV1",
+      "type": "object"
+    },
+    "TurnRecordV1": {
+      "additionalProperties": false,
+      "description": "One business turn inside a scenario cell.",
+      "properties": {
+        "c8_intent_ref": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "C8 Intent Ref"
+        },
+        "candidate_count": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Candidate Count"
+        },
+        "candidate_set_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Candidate Set Digest"
+        },
+        "cell_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Cell Id",
+          "type": "string"
+        },
+        "delivered_output_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Delivered Output Digest"
+        },
+        "delivered_output_revision": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Delivered Output Revision"
+        },
+        "delivered_run_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Delivered Run Id"
+        },
+        "dispatched": {
+          "title": "Dispatched",
+          "type": "boolean"
+        },
+        "entry_mode": {
+          "enum": [
+            "direct_agent",
+            "expert_auto"
+          ],
+          "title": "Entry Mode",
+          "type": "string"
+        },
+        "experiment_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Experiment Id",
+          "type": "string"
+        },
+        "goal_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Goal Id",
+          "type": "string"
+        },
+        "history_digest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "History Digest",
+          "type": "string"
+        },
+        "input_digest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Input Digest",
+          "type": "string"
+        },
+        "latest_input_digest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Latest Input Digest",
+          "type": "string"
+        },
+        "no_run_reason": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "No Run Reason"
+        },
+        "params_valid": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Params Valid"
+        },
+        "prior_goal_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Prior Goal Id"
+        },
+        "prior_turn_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Prior Turn Id"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "script_node_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Script Node Id"
+        },
+        "selected_agent": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Selected Agent"
+        },
+        "supplement_count": {
+          "minimum": 0,
+          "title": "Supplement Count",
+          "type": "integer"
+        },
+        "turn_budget_cap": {
+          "minimum": 0,
+          "title": "Turn Budget Cap",
+          "type": "integer"
+        },
+        "turn_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Turn Id",
+          "type": "string"
+        },
+        "turn_seq": {
+          "minimum": 1,
+          "title": "Turn Seq",
+          "type": "integer"
+        },
+        "turn_usage": {
+          "$ref": "#/$defs/ResourceUsageV1"
+        }
+      },
+      "required": [
+        "schema_version",
+        "experiment_id",
+        "cell_id",
+        "turn_id",
+        "turn_seq",
+        "prior_turn_id",
+        "goal_id",
+        "prior_goal_id",
+        "script_node_id",
+        "history_digest",
+        "input_digest",
+        "supplement_count",
+        "latest_input_digest",
+        "entry_mode",
+        "candidate_set_digest",
+        "candidate_count",
+        "c8_intent_ref",
+        "selected_agent",
+        "params_valid",
+        "dispatched",
+        "no_run_reason",
+        "turn_budget_cap",
+        "turn_usage",
+        "delivered_run_id",
+        "delivered_output_revision",
+        "delivered_output_digest"
+      ],
+      "title": "TurnRecordV1",
+      "type": "object"
+    },
+    "WorkUnitRecordV1": {
+      "additionalProperties": false,
+      "description": "One indexed work unit within a stage instance.",
+      "properties": {
+        "business_attempt_no": {
+          "minimum": 1,
+          "title": "Business Attempt No",
+          "type": "integer"
+        },
+        "cell_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Cell Id",
+          "type": "string"
+        },
+        "checkpoint_ref": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Checkpoint Ref"
+        },
+        "experiment_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Experiment Id",
+          "type": "string"
+        },
+        "material_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Material Digest"
+        },
+        "material_ref": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Material Ref"
+        },
+        "missing_evidence_reasons": {
+          "items": {
+            "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+            "type": "string"
+          },
+          "title": "Missing Evidence Reasons",
+          "type": "array"
+        },
+        "run_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "selected_output_status": {
+          "enum": [
+            "unit_output",
+            "draft_substituted",
+            "none",
+            "conflict",
+            "unknown"
+          ],
+          "title": "Selected Output Status",
+          "type": "string"
+        },
+        "stage_entry_seq": {
+          "minimum": 1,
+          "title": "Stage Entry Seq",
+          "type": "integer"
+        },
+        "stage_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Stage Id",
+          "type": "string"
+        },
+        "stage_order": {
+          "minimum": 0,
+          "title": "Stage Order",
+          "type": "integer"
+        },
+        "substitution_reason": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Substitution Reason"
+        },
+        "substitution_source_unit_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Substitution Source Unit Id"
+        },
+        "turn_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Turn Id",
+          "type": "string"
+        },
+        "turn_seq": {
+          "minimum": 1,
+          "title": "Turn Seq",
+          "type": "integer"
+        },
+        "unit_index": {
+          "minimum": 0,
+          "title": "Unit Index",
+          "type": "integer"
+        },
+        "unit_status": {
+          "enum": [
+            "not_started",
+            "in_progress",
+            "paused",
+            "succeeded",
+            "failed",
+            "cancelled",
+            "timed_out",
+            "unknown"
+          ],
+          "title": "Unit Status",
+          "type": "string"
+        },
+        "work_unit_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "title": "Work Unit Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "experiment_id",
+        "cell_id",
+        "turn_id",
+        "turn_seq",
+        "run_id",
+        "business_attempt_no",
+        "stage_id",
+        "stage_order",
+        "stage_entry_seq",
+        "work_unit_id",
+        "unit_index",
+        "unit_status",
+        "selected_output_status",
+        "substitution_source_unit_id",
+        "substitution_reason",
+        "material_digest",
+        "material_ref",
+        "checkpoint_ref",
+        "missing_evidence_reasons"
+      ],
+      "title": "WorkUnitRecordV1",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Schema root indexing the manifest and all seven JSONL record types.",
+  "properties": {
+    "attempts": {
+      "items": {
+        "$ref": "#/$defs/AttemptRecordV1"
+      },
+      "title": "Attempts",
+      "type": "array"
+    },
+    "events": {
+      "items": {
+        "$ref": "#/$defs/EventRecordV1"
+      },
+      "title": "Events",
+      "type": "array"
+    },
+    "manifest": {
+      "$ref": "#/$defs/BatchManifestV1"
+    },
+    "runs": {
+      "items": {
+        "$ref": "#/$defs/RunRecordV1"
+      },
+      "title": "Runs",
+      "type": "array"
+    },
+    "scenarios": {
+      "items": {
+        "$ref": "#/$defs/ScenarioRecordV1"
+      },
+      "title": "Scenarios",
+      "type": "array"
+    },
+    "stages": {
+      "items": {
+        "$ref": "#/$defs/StageRecordV1"
+      },
+      "title": "Stages",
+      "type": "array"
+    },
+    "turns": {
+      "items": {
+        "$ref": "#/$defs/TurnRecordV1"
+      },
+      "title": "Turns",
+      "type": "array"
+    },
+    "work_units": {
+      "items": {
+        "$ref": "#/$defs/WorkUnitRecordV1"
+      },
+      "title": "Work Units",
+      "type": "array"
+    }
+  },
+  "required": [
+    "manifest",
+    "scenarios",
+    "turns",
+    "runs",
+    "stages",
+    "work_units",
+    "attempts",
+    "events"
+  ],
+  "title": "RunPackSchema",
+  "type": "object"
+}

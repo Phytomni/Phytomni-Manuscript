@@ -1,0 +1,6 @@
+{
+  "case_kind": "invalid",
+  "expected_error_code": "causal_cycle",
+  "expected_error_path_prefix": "events[",
+  "valid": false
+}

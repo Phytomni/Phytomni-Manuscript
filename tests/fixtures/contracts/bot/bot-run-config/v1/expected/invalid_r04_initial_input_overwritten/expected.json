@@ -1,0 +1,6 @@
+{
+  "case_kind": "invalid",
+  "expected_error_code": "invalid_format",
+  "expected_error_path_prefix": "turns[0]",
+  "valid": false
+}

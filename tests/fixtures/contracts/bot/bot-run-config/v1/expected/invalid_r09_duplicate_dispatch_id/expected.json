@@ -1,0 +1,6 @@
+{
+  "case_kind": "invalid",
+  "expected_error_code": "duplicate_key",
+  "expected_error_path_prefix": "attempts[1].dispatch_id",
+  "valid": false
+}

@@ -1,0 +1,6 @@
+{
+  "case_kind": "invalid",
+  "expected_error_code": "unsorted_records",
+  "expected_error_path_prefix": "scenarios[1]",
+  "valid": false
+}

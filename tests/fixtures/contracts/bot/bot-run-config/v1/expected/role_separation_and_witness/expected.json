@@ -1,0 +1,19 @@
+{
+  "assertions": {
+    "distinct_roles": [
+      "critic",
+      "reviser"
+    ],
+    "empty_stream_id": "stream-empty-02",
+    "hit_only_role": "cached_retriever"
+  },
+  "case_kind": "valid",
+  "run_digests": {
+    "run-01": {
+      "effective_config_digest": "fd7f4e23c0d5c992635f80d40247ac06619e5086dad3e5050ec97f156738cafb",
+      "run_receipt_digest": "678f5c9b53c98f857fb0729a31fff95c4e385982891d9dae321cfa68ca67ded0"
+    }
+  },
+  "scenario_count": 2,
+  "valid": true
+}

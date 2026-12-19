@@ -1,0 +1,18 @@
+{
+  "assertions": {
+    "advice_turn_id": "turn-01",
+    "not_reached_stage_id": "stage-02",
+    "not_run_cell_id": "cell-02",
+    "supplement_run_id": "run-01",
+    "supplement_turn_id": "turn-02"
+  },
+  "case_kind": "valid",
+  "run_digests": {
+    "run-01": {
+      "effective_config_digest": "98a321e4d4a2c5833aba32e43ffd49d8d95789a077bca40ff102b68d6c0ce3c1",
+      "run_receipt_digest": "0f8feda08ac4b64df24dc6f8cf2e30867ebbbd74bf116a8a3e6d7b58550e1a61"
+    }
+  },
+  "scenario_count": 2,
+  "valid": true
+}

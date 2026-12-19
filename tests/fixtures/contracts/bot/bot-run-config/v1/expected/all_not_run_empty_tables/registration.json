@@ -1,0 +1,8 @@
+{
+  "batch_id": "batch-all-not-run",
+  "batch_revision": 1,
+  "experiment_id": "exp:2026-c5-v1",
+  "manifest_sha256": "d91f17bcb0c4de522748b852897e6842fbf2af26fc5d1405f9097c2c6982abb7",
+  "observation_id": "obs-2026-01",
+  "schema_version": 1
+}

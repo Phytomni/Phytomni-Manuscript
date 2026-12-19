@@ -1,0 +1,6 @@
+{
+  "case_kind": "invalid",
+  "expected_error_code": "digest_mismatch",
+  "expected_error_path_prefix": "runs[0].effective_config_digest",
+  "valid": false
+}
