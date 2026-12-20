@@ -35,6 +35,8 @@ Rows = tuple[Row, ...]
 
 EXECUTOR_REPO = "manuscript"
 CONTROL_PROTOCOL_VERSION = "m-nl2sql-control-v1"
+PAUSE_PROTOCOL_VERSION = "c5-pause-v1"
+PAUSE_SCHEMA_VERSION = 1
 WITNESS_SCHEMA_VERSION = 1
 WITNESS_KIND = "manuscript_control_witness"
 
@@ -54,6 +56,105 @@ _FORBIDDEN_BOT_KEYS = frozenset(
         "contract_manifest_sha256",
     }
 )
+_FORBIDDEN_BLIND_KEYS = frozenset(
+    {
+        "allowed_changed_fields",
+        "answer_key",
+        "arm_a_id",
+        "arm_b_id",
+        "arm_label_private",
+        "arm_labels",
+        "arm_mapping",
+        "blind_id",
+        "blind_ids",
+        "blind_key",
+        "blind_map",
+        "blind_mapping",
+        "comparison_audit",
+        "comparison_id",
+        "comparison_ids",
+        "comparison_reasons",
+        "comparison_records",
+        "comparisons",
+        "correct_answer",
+        "evaluation_labels",
+        "evaluation_protocol",
+        "expected_direction",
+        "gold",
+        "ground_truth",
+        "judgments",
+        "left_cell_id",
+        "non_target_constraints",
+        "pair_id",
+        "pair_ids",
+        "pairs",
+        "partner_cell_id",
+        "partner_cell_ids",
+        "partner_cells",
+        "partners",
+        "peer_cell_id",
+        "peer_cell_ids",
+        "planned_cell_pairs",
+        "private_tokens",
+        "reviewers",
+        "right_cell_id",
+        "rubric",
+        "scores",
+        "standard_answer",
+        "target_factor",
+        "verdicts",
+    }
+)
+_PAUSE_DIRECTIVE_KEYS = frozenset(
+    {
+        "schema_version",
+        "pause_protocol_version",
+        "directive_kind",
+        "experiment_id",
+        "plan_digest",
+        "executor_repo",
+        "decision_version",
+        "pause_all",
+        "paused_cells",
+        "affected_batches",
+        "dependency_ref",
+        "scope_mode",
+        "scope_summary",
+        "scope_digest",
+        "directive_digest",
+    }
+)
+_RELEASE_DIRECTIVE_KEYS = frozenset(
+    {
+        "schema_version",
+        "pause_protocol_version",
+        "directive_kind",
+        "experiment_id",
+        "plan_digest",
+        "executor_repo",
+        "pause_decision_version",
+        "decision_version",
+        "resumable",
+        "release_allowed",
+        "pause_all",
+        "released_cells",
+        "still_paused_cells",
+        "blocking_reasons",
+        "missing_executors",
+        "scope_digest",
+        "directive_digest",
+    }
+)
+_SCOPE_SUMMARY_KEYS = frozenset(
+    {
+        "scope_mode",
+        "pause_all",
+        "paused_cell_count",
+        "total_paused_cell_count",
+        "affected_batch_count",
+        "reason_code",
+    }
+)
 _ALLOWED_CONFIRMATIONS = frozenset(
     {"confirmed_sent", "proved_unsent", "send_unknown"}
 )
@@ -71,6 +172,14 @@ class ControlError(ValueError):
         self.path = path
 
 
+def _check_utf8_str(value: str, path: str) -> str:
+    try:
+        value.encode("utf-8", "strict")
+    except UnicodeEncodeError:
+        raise ControlError("invalid_string", path) from None
+    return value
+
+
 def freeze_value(value: Any) -> Any:
     """Recursively freeze mappings and sequences into immutable snapshots."""
     if value is None or isinstance(value, (bool, int)):
@@ -80,16 +189,13 @@ def freeze_value(value: Any) -> Any:
             raise ControlError("invalid_float", "$") from None
         return value
     if isinstance(value, str):
-        try:
-            value.encode("utf-8", "strict")
-        except UnicodeEncodeError:
-            raise ControlError("invalid_string", "$") from None
-        return value
+        return _check_utf8_str(value, "$")
     if isinstance(value, Mapping):
         frozen: dict[str, Any] = {}
         for key, item in value.items():
             if not isinstance(key, str):
                 raise ControlError("invalid_type", "$") from None
+            _check_utf8_str(key, "$")
             frozen[key] = freeze_value(item)
         return MappingProxyType(frozen)
     if isinstance(value, (list, tuple)):
@@ -99,14 +205,22 @@ def freeze_value(value: Any) -> Any:
 
 def thaw_value(value: Any) -> Any:
     """Recursively convert frozen snapshots into plain dicts and lists."""
-    if value is None or isinstance(value, (bool, int, str)):
+    if value is None or isinstance(value, (bool, int)):
         return value
+    if isinstance(value, str):
+        return _check_utf8_str(value, "$")
     if isinstance(value, float):
         if not math.isfinite(value):
             raise ControlError("invalid_float", "$") from None
         return value
     if isinstance(value, Mapping):
-        return {str(k): thaw_value(v) for k, v in value.items()}
+        out: dict[str, Any] = {}
+        for k, v in value.items():
+            if not isinstance(k, str):
+                raise ControlError("invalid_type", "$") from None
+            _check_utf8_str(k, "$")
+            out[k] = thaw_value(v)
+        return out
     if isinstance(value, (list, tuple)):
         return [thaw_value(item) for item in value]
     raise ControlError("invalid_type", "$") from None
@@ -186,6 +300,146 @@ def _reject_forbidden_bot_keys(value: Any, path: str) -> None:
     elif isinstance(value, (list, tuple)):
         for item in value:
             _reject_forbidden_bot_keys(item, path)
+
+
+def _reject_forbidden_blind_keys(value: Any, path: str) -> None:
+    stack: list[Any] = [value]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, Mapping):
+            for key, item in node.items():
+                if not isinstance(key, str):
+                    raise ControlError("invalid_type", path) from None
+                _check_utf8_str(key, path)
+                if key.lower() in _FORBIDDEN_BLIND_KEYS:
+                    raise ControlError(
+                        "forbidden_blind_field", path
+                    ) from None
+                stack.append(item)
+        elif isinstance(node, (list, tuple)):
+            stack.extend(node)
+        elif isinstance(node, str):
+            _check_utf8_str(node, path)
+
+
+def _validate_blind_directive_common(
+    directive: Any,
+    required_keys: frozenset[str],
+    expected_kind: str,
+    path: str,
+) -> dict[str, Any]:
+    _reject_forbidden_blind_keys(directive, path)
+    if not isinstance(directive, Mapping) or not all(
+        isinstance(k, str) for k in directive
+    ):
+        raise ControlError("invalid_type", path) from None
+    keys = set(directive)
+    if keys - required_keys:
+        raise ControlError("unexpected_field", path) from None
+    missing = sorted(required_keys - keys)
+    if missing:
+        raise ControlError("missing_field", f"{path}.{missing[0]}") from None
+
+    ver = _req_int(directive["schema_version"], f"{path}.schema_version")
+    if ver != PAUSE_SCHEMA_VERSION:
+        raise ControlError(
+            "invalid_schema_version", f"{path}.schema_version"
+        ) from None
+    if directive["pause_protocol_version"] != PAUSE_PROTOCOL_VERSION:
+        raise ControlError(
+            "invalid_protocol_version", f"{path}.pause_protocol_version"
+        ) from None
+    if directive["directive_kind"] != expected_kind:
+        raise ControlError(
+            "invalid_directive_kind", f"{path}.directive_kind"
+        ) from None
+
+    supplied_digest = _req_sha256(
+        directive["directive_digest"], f"{path}.directive_digest"
+    )
+    body = {
+        k: thaw_value(v)
+        for k, v in directive.items()
+        if k != "directive_digest"
+    }
+    try:
+        expected_digest = audit_common.canonical_json_digest(body)
+    except (TypeError, ValueError, UnicodeEncodeError):
+        raise ControlError("invalid_string", path) from None
+    if supplied_digest != expected_digest:
+        raise ControlError(
+            "directive_digest_mismatch", f"{path}.directive_digest"
+        ) from None
+    return body
+
+
+def _validate_scope_summary(
+    summary: Any,
+    *,
+    scope_mode: str,
+    pause_all: bool,
+    paused_cell_count: int,
+    affected_batch_count: int,
+) -> None:
+    if not isinstance(summary, Mapping) or not all(
+        isinstance(k, str) for k in summary
+    ):
+        raise ControlError("invalid_type", "pause.scope_summary") from None
+    keys = set(summary)
+    if keys - _SCOPE_SUMMARY_KEYS:
+        raise ControlError(
+            "unexpected_field", "pause.scope_summary"
+        ) from None
+    missing = sorted(_SCOPE_SUMMARY_KEYS - keys)
+    if missing:
+        raise ControlError(
+            "missing_field", f"pause.scope_summary.{missing[0]}"
+        ) from None
+    if summary["scope_mode"] != scope_mode:
+        raise ControlError(
+            "invalid_value", "pause.scope_summary.scope_mode"
+        ) from None
+    s_pall = _req_bool(summary["pause_all"], "pause.scope_summary.pause_all")
+    if s_pall != pause_all:
+        raise ControlError(
+            "invalid_value", "pause.scope_summary.pause_all"
+        ) from None
+    s_pcount = _req_int(
+        summary["paused_cell_count"],
+        "pause.scope_summary.paused_cell_count",
+        minimum=0,
+    )
+    if s_pcount != paused_cell_count:
+        raise ControlError(
+            "invalid_value", "pause.scope_summary.paused_cell_count"
+        ) from None
+    s_tcount = _req_int(
+        summary["total_paused_cell_count"],
+        "pause.scope_summary.total_paused_cell_count",
+        minimum=0,
+    )
+    if s_tcount < paused_cell_count:
+        raise ControlError(
+            "invalid_value", "pause.scope_summary.total_paused_cell_count"
+        ) from None
+    s_bcount = _req_int(
+        summary["affected_batch_count"],
+        "pause.scope_summary.affected_batch_count",
+        minimum=0,
+    )
+    if s_bcount != affected_batch_count:
+        raise ControlError(
+            "invalid_value", "pause.scope_summary.affected_batch_count"
+        ) from None
+    _req_id(summary["reason_code"], "pause.scope_summary.reason_code")
+
+
+def _req_id_seq(value: Any, path: str) -> list[str]:
+    if isinstance(value, (str, bytes, bytearray)) or not isinstance(
+        value, Sequence
+    ):
+        raise ControlError("invalid_type", path) from None
+    return sorted({_req_id(item, path) for item in value})
 
 
 def _acquire_lock(lock: threading.RLock, timeout: float, path: str) -> None:
@@ -542,29 +796,88 @@ class ControlAuthorityRegistry:
 
     def apply_pause_directive(
         self,
+        directive: Row | None = None,
         *,
-        experiment_id: str,
-        decision_version: int,
+        experiment_id: str | None = None,
+        decision_version: int | None = None,
         cell_ids: Sequence[str] = (),
         pause_all: bool = False,
         scope_digest: str | None = None,
         executor_repo: str = EXECUTOR_REPO,
     ) -> Row:
-        exp_id = _req_id(experiment_id, "pause.experiment_id")
-        exec_repo = _req_manuscript_executor(
-            executor_repo, "pause.executor_repo"
-        )
-        dec_ver = _req_int(
-            decision_version, "pause.decision_version", minimum=1
-        )
-        p_all = _req_bool(pause_all, "pause.pause_all")
-        if isinstance(cell_ids, (str, bytes)) or not isinstance(
-            cell_ids, Sequence
-        ):
-            raise ControlError("invalid_type", "pause.cell_ids") from None
-        clean_cells = sorted({_req_id(c, "pause.cell_ids") for c in cell_ids})
-        if scope_digest is not None:
-            _req_sha256(scope_digest, "pause.scope_digest")
+        plan_digest: str | None = None
+        full_halt = False
+        if directive is not None:
+            if (
+                experiment_id is not None
+                or decision_version is not None
+                or cell_ids
+                or pause_all
+                or scope_digest is not None
+                or executor_repo != EXECUTOR_REPO
+            ):
+                raise ControlError("invalid_argument", "pause") from None
+            parsed = _validate_blind_directive_common(
+                directive, _PAUSE_DIRECTIVE_KEYS, "pause", "pause"
+            )
+            exp_id = _req_id(parsed["experiment_id"], "pause.experiment_id")
+            exec_repo = _req_manuscript_executor(
+                parsed["executor_repo"], "pause.executor_repo"
+            )
+            plan_digest = _req_sha256(
+                parsed["plan_digest"], "pause.plan_digest"
+            )
+            dec_ver = _req_int(
+                parsed["decision_version"], "pause.decision_version", minimum=1
+            )
+            p_all = _req_bool(parsed["pause_all"], "pause.pause_all")
+            clean_cells = _req_id_seq(
+                parsed["paused_cells"], "pause.paused_cells"
+            )
+            clean_batches = _req_id_seq(
+                parsed["affected_batches"], "pause.affected_batches"
+            )
+            if parsed["dependency_ref"] is not None:
+                _req_id(parsed["dependency_ref"], "pause.dependency_ref")
+            scope_mode = parsed["scope_mode"]
+            if scope_mode not in {
+                "comparison_closure",
+                "shared_dependency_batches",
+                "full_experiment",
+            }:
+                raise ControlError(
+                    "invalid_scope_mode", "pause.scope_mode"
+                ) from None
+            if p_all != (scope_mode == "full_experiment"):
+                raise ControlError(
+                    "invalid_pause_scope_state", "pause.pause_all"
+                ) from None
+            _validate_scope_summary(
+                parsed["scope_summary"],
+                scope_mode=scope_mode,
+                pause_all=p_all,
+                paused_cell_count=len(clean_cells),
+                affected_batch_count=len(clean_batches),
+            )
+            clean_scope = _req_sha256(
+                parsed["scope_digest"], "pause.scope_digest"
+            )
+            full_halt = scope_mode == "full_experiment"
+        else:
+            exp_id = _req_id(experiment_id, "pause.experiment_id")
+            exec_repo = _req_manuscript_executor(
+                executor_repo, "pause.executor_repo"
+            )
+            dec_ver = _req_int(
+                decision_version, "pause.decision_version", minimum=1
+            )
+            p_all = _req_bool(pause_all, "pause.pause_all")
+            clean_cells = _req_id_seq(cell_ids, "pause.cell_ids")
+            clean_scope = (
+                _req_sha256(scope_digest, "pause.scope_digest")
+                if scope_digest is not None
+                else None
+            )
 
         _acquire_lock(self._lock, self._timeout, "authority")
         try:
@@ -575,6 +888,23 @@ class ControlAuthorityRegistry:
                 raise ControlError(
                     "stale_pause_decision", "pause.decision_version"
                 ) from None
+            prev_plan = (
+                state.get("plan_digest") if state is not None else None
+            )
+            if (
+                plan_digest is not None
+                and prev_plan is not None
+                and plan_digest != prev_plan
+            ):
+                raise ControlError(
+                    "plan_digest_mismatch", "pause.plan_digest"
+                ) from None
+            next_plan = plan_digest if plan_digest is not None else prev_plan
+            prev_full = (
+                bool(state.get("full_experiment_halted", False))
+                if state is not None
+                else False
+            )
             merged = set(state["paused_cells"]) if state is not None else set()
             merged.update(clean_cells)
             next_state = {
@@ -583,11 +913,149 @@ class ControlAuthorityRegistry:
                 "decision_version": dec_ver,
                 "pause_all": p_all
                 or (bool(state["pause_all"]) if state is not None else False),
+                "full_experiment_halted": full_halt or prev_full,
                 "paused_cells": sorted(merged),
+                "plan_digest": next_plan,
+                "scope_digest": clean_scope,
+            }
+            self._pauses[key] = next_state
+            return freeze_value(next_state)
+        finally:
+            self._lock.release()
+
+    def apply_release_directive(self, directive: Row) -> Row:
+        """Apply a strictly blind monotonic release directive from M."""
+        parsed = _validate_blind_directive_common(
+            directive, _RELEASE_DIRECTIVE_KEYS, "release", "release"
+        )
+        exp_id = _req_id(parsed["experiment_id"], "release.experiment_id")
+        exec_repo = _req_manuscript_executor(
+            parsed["executor_repo"], "release.executor_repo"
+        )
+        plan_digest = _req_sha256(
+            parsed["plan_digest"], "release.plan_digest"
+        )
+        pause_ver = _req_int(
+            parsed["pause_decision_version"],
+            "release.pause_decision_version",
+            minimum=1,
+        )
+        dec_ver = _req_int(
+            parsed["decision_version"], "release.decision_version", minimum=1
+        )
+        resumable = _req_bool(parsed["resumable"], "release.resumable")
+        release_allowed = _req_bool(
+            parsed["release_allowed"], "release.release_allowed"
+        )
+        p_all = _req_bool(parsed["pause_all"], "release.pause_all")
+        released = _req_id_seq(
+            parsed["released_cells"], "release.released_cells"
+        )
+        still_paused = _req_id_seq(
+            parsed["still_paused_cells"], "release.still_paused_cells"
+        )
+        blocking = _req_id_seq(
+            parsed["blocking_reasons"], "release.blocking_reasons"
+        )
+        missing_execs = _req_id_seq(
+            parsed["missing_executors"], "release.missing_executors"
+        )
+        scope_digest = _req_sha256(
+            parsed["scope_digest"], "release.scope_digest"
+        )
+
+        if not resumable or not release_allowed:
+            raise ControlError("release_not_allowed", "release") from None
+        if blocking:
+            raise ControlError(
+                "release_not_allowed", "release.blocking_reasons"
+            ) from None
+        if missing_execs:
+            raise ControlError(
+                "release_not_allowed", "release.missing_executors"
+            ) from None
+        if p_all:
+            raise ControlError(
+                "release_not_allowed", "release.pause_all"
+            ) from None
+        if not released:
+            raise ControlError(
+                "empty_release_scope", "release.released_cells"
+            ) from None
+        if dec_ver <= pause_ver:
+            raise ControlError(
+                "stale_pause_decision", "release.decision_version"
+            ) from None
+        if set(released) & set(still_paused):
+            raise ControlError("release_scope_conflict", "release") from None
+
+        _acquire_lock(self._lock, self._timeout, "authority")
+        try:
+            self._require_reachable()
+            key = (exp_id, exec_repo)
+            state = self._pauses.get(key)
+            if state is None:
+                raise ControlError("no_active_pause", "release") from None
+            if state.get("full_experiment_halted"):
+                raise ControlError(
+                    "full_experiment_halted", "release"
+                ) from None
+            if dec_ver <= state["decision_version"]:
+                raise ControlError(
+                    "stale_pause_decision", "release.decision_version"
+                ) from None
+            if pause_ver != state["decision_version"]:
+                raise ControlError(
+                    "stale_pause_decision", "release.pause_decision_version"
+                ) from None
+            if (
+                state["scope_digest"] is None
+                or state["scope_digest"] != scope_digest
+            ):
+                raise ControlError(
+                    "scope_digest_mismatch", "release.scope_digest"
+                ) from None
+            if (
+                state.get("plan_digest") is None
+                or state.get("plan_digest") != plan_digest
+            ):
+                raise ControlError(
+                    "plan_digest_mismatch", "release.plan_digest"
+                ) from None
+            if set(released) & set(state["paused_cells"]):
+                raise ControlError(
+                    "release_paused_cell_forbidden", "release.released_cells"
+                ) from None
+            remaining = sorted(set(state["paused_cells"]) | set(still_paused))
+            next_state = {
+                "experiment_id": exp_id,
+                "executor_repo": exec_repo,
+                "decision_version": dec_ver,
+                "pause_all": False,
+                "full_experiment_halted": False,
+                "paused_cells": remaining,
+                "plan_digest": plan_digest,
                 "scope_digest": scope_digest,
             }
             self._pauses[key] = next_state
             return freeze_value(next_state)
+        finally:
+            self._lock.release()
+
+    def pause_state(
+        self,
+        experiment_id: str,
+        executor_repo: str = EXECUTOR_REPO,
+    ) -> Row | None:
+        exp_id = _req_id(experiment_id, "pause.experiment_id")
+        exec_repo = _req_manuscript_executor(
+            executor_repo, "pause.executor_repo"
+        )
+        _acquire_lock(self._lock, self._timeout, "authority")
+        try:
+            self._require_reachable()
+            state = self._pauses.get((exp_id, exec_repo))
+            return None if state is None else freeze_value(state)
         finally:
             self._lock.release()
 
@@ -623,6 +1091,8 @@ class ControlAuthorityRegistry:
                 raise ControlError(
                     "stale_pause_decision", "pause.decision_version"
                 ) from None
+            if state.get("full_experiment_halted"):
+                raise ControlError("full_experiment_halted", "pause") from None
             remaining = (
                 []
                 if r_all
@@ -633,7 +1103,9 @@ class ControlAuthorityRegistry:
                 "executor_repo": exec_repo,
                 "decision_version": dec_ver,
                 "pause_all": False if r_all else state["pause_all"],
+                "full_experiment_halted": False,
                 "paused_cells": remaining,
+                "plan_digest": state.get("plan_digest"),
                 "scope_digest": state["scope_digest"],
             }
             self._pauses[key] = next_state
@@ -2026,6 +2498,164 @@ class ControlWorkspace:
         finally:
             self._lock.release()
 
+    def build_pause_ack(
+        self,
+        *,
+        recorded_ts: str,
+        decision_version: int | None = None,
+        scope_digest: str | None = None,
+    ) -> Row:
+        """Build a blind stop-watermark acknowledgement from local state.
+
+        Read-only over local SQLite dispatches: never deletes or alters
+        already-executed records. When authority is unreachable and explicit
+        ``decision_version`` + ``scope_digest`` are given, emits a fail-closed
+        ``holder_reachable=False`` acknowledgement without a permit watermark.
+        """
+        clean_ts = _req_ts(recorded_ts, "ack.recorded_ts")
+        clean_dec = (
+            _req_int(decision_version, "ack.decision_version", minimum=1)
+            if decision_version is not None
+            else None
+        )
+        clean_scope = (
+            _req_sha256(scope_digest, "ack.scope_digest")
+            if scope_digest is not None
+            else None
+        )
+
+        _acquire_lock(self._lock, self._timeout, "workspace")
+        try:
+            self._require_open()
+            try:
+                issued_count = int(
+                    self._conn.execute(
+                        "SELECT COUNT(*) AS n FROM dispatches"
+                    ).fetchone()["n"]
+                )
+                last_row = self._conn.execute(
+                    "SELECT dispatch_id FROM dispatches "
+                    "ORDER BY rowid DESC LIMIT 1"
+                ).fetchone()
+                unresolved_count = int(
+                    self._conn.execute(
+                        "SELECT COUNT(*) AS n FROM dispatches WHERE "
+                        "status IN ('reserved_unconfirmed', 'in_flight', "
+                        "'send_unknown') OR pending > 0"
+                    ).fetchone()["n"]
+                )
+            except sqlite3.Error:
+                raise ControlError("workspace_io_error", "workspace") from None
+
+            try:
+                holder = self._verify_active_holder()
+                pstate = self._registry.pause_state(
+                    self._exp_id, EXECUTOR_REPO
+                )
+            except ControlError as exc:
+                if (
+                    exc.code == "authority_unreachable"
+                    and clean_dec is not None
+                    and clean_scope is not None
+                ):
+                    lost_body: dict[str, Any] = {
+                        "schema_version": PAUSE_SCHEMA_VERSION,
+                        "pause_protocol_version": PAUSE_PROTOCOL_VERSION,
+                        "experiment_id": self._exp_id,
+                        "plan_digest": self._plan_digest,
+                        "executor_repo": EXECUTOR_REPO,
+                        "holder_ref": str(self._grant["holder_ref"]),
+                        "authority_generation": int(self._grant["generation"]),
+                        "decision_version": clean_dec,
+                        "current_decision_version": clean_dec,
+                        "scope_digest": clean_scope,
+                        "paused_confirmed": False,
+                        "pause_all_applied": False,
+                        "paused_cells": [],
+                        "holder_reachable": False,
+                        "last_permit_watermark": None,
+                        "in_flight_reconciled": False,
+                        "unresolved_in_flight_count": unresolved_count,
+                        "ack_ts": clean_ts,
+                    }
+                    _reject_forbidden_blind_keys(lost_body, "ack")
+                    lost_body["ack_digest"] = (
+                        audit_common.canonical_json_digest(lost_body)
+                    )
+                    return freeze_value(lost_body)
+                raise
+
+            if pstate is None:
+                if clean_dec is None or clean_scope is None:
+                    raise ControlError("no_active_pause", "pause") from None
+                ack_dec = clean_dec
+                cur_ver = clean_dec
+                ack_scope = clean_scope
+                paused_confirmed = False
+                pause_all_applied = False
+                paused_cells: list[str] = []
+            else:
+                cur_ver = int(pstate["decision_version"])
+                ack_dec = cur_ver if clean_dec is None else clean_dec
+                raw_scope = (
+                    pstate["scope_digest"]
+                    if clean_scope is None
+                    else clean_scope
+                )
+                if raw_scope is None:
+                    raise ControlError(
+                        "missing_scope_digest", "pause.scope_digest"
+                    ) from None
+                ack_scope = _req_sha256(raw_scope, "pause.scope_digest")
+                paused_confirmed = (
+                    ack_dec == cur_ver
+                    and pstate["scope_digest"] is not None
+                    and pstate["scope_digest"] == ack_scope
+                    and (
+                        pstate.get("plan_digest") is None
+                        or pstate.get("plan_digest") == self._plan_digest
+                    )
+                )
+                pause_all_applied = bool(pstate["pause_all"])
+                paused_cells = sorted(str(c) for c in pstate["paused_cells"])
+
+            watermark = {
+                "authority_generation": int(holder["generation"]),
+                "issued_permit_count": issued_count,
+                "last_dispatch_id": (
+                    str(last_row["dispatch_id"])
+                    if last_row is not None
+                    else None
+                ),
+                "unresolved_permit_count": unresolved_count,
+                "recorded_ts": clean_ts,
+            }
+            body: dict[str, Any] = {
+                "schema_version": PAUSE_SCHEMA_VERSION,
+                "pause_protocol_version": PAUSE_PROTOCOL_VERSION,
+                "experiment_id": self._exp_id,
+                "plan_digest": self._plan_digest,
+                "executor_repo": EXECUTOR_REPO,
+                "holder_ref": str(holder["holder_ref"]),
+                "authority_generation": int(holder["generation"]),
+                "decision_version": ack_dec,
+                "current_decision_version": cur_ver,
+                "scope_digest": ack_scope,
+                "paused_confirmed": paused_confirmed,
+                "pause_all_applied": pause_all_applied,
+                "paused_cells": paused_cells,
+                "holder_reachable": True,
+                "last_permit_watermark": watermark,
+                "in_flight_reconciled": unresolved_count == 0,
+                "unresolved_in_flight_count": unresolved_count,
+                "ack_ts": clean_ts,
+            }
+            _reject_forbidden_blind_keys(body, "ack")
+            body["ack_digest"] = audit_common.canonical_json_digest(body)
+            return freeze_value(body)
+        finally:
+            self._lock.release()
+
     def close(self) -> None:
         _acquire_lock(self._lock, self._timeout, "workspace")
         try:
@@ -2037,6 +2667,23 @@ class ControlWorkspace:
                 self._closed = True
         finally:
             self._lock.release()
+
+
+def build_pause_ack(
+    workspace: ControlWorkspace,
+    *,
+    recorded_ts: str,
+    decision_version: int | None = None,
+    scope_digest: str | None = None,
+) -> Row:
+    """Build a blind stop-watermark pause acknowledgement for a workspace."""
+    if not isinstance(workspace, ControlWorkspace):
+        raise ControlError("invalid_type", "workspace") from None
+    return workspace.build_pause_ack(
+        recorded_ts=recorded_ts,
+        decision_version=decision_version,
+        scope_digest=scope_digest,
+    )
 
 
 class ControlWitnessCustodian:
