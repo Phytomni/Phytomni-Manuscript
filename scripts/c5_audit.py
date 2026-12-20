@@ -4306,6 +4306,13 @@ def _audit_bot_run(
         "run_id": rid,
         "business_attempt_no": run["business_attempt_no"],
         "run_role": run["run_role"],
+        "turn_id": run["turn_id"],
+        "turn_seq": run["turn_seq"],
+        "prior_run_id": run["prior_run_id"],
+        "delivered": (
+            parent_turn is not None
+            and parent_turn[1]["delivered_run_id"] == rid
+        ),
         "observation_mode": obs_mode,
         "progress_state": run["progress_state"],
         "run_status": run["run_status"],
@@ -4922,9 +4929,17 @@ def audit_batch(
                 ),
                 None,
             )
+            biz_fallback = next(
+                (
+                    rr
+                    for rr in reversed(run_records)
+                    if rr["run_role"] in {"primary", "retry"}
+                ),
+                run_records[-1],
+            )
             chosen_run = next(
                 (rr for rr in run_records if rr["run_id"] == delivered_id),
-                run_records[-1],
+                biz_fallback,
             )
         receipt_keys[cid] = _make_receipt_key(
             experiment_id=exp_id,
@@ -5561,6 +5576,12 @@ def _audit_control_cell_evidence(
         "run_role": (
             "retry" if cell["prior_run_id"] is not None else "primary"
         ),
+        "turn_id": cell["turn_id"],
+        "turn_seq": cell["turn_seq"],
+        "prior_run_id": cell["prior_run_id"],
+        "delivered": (
+            cell["progress_state"] == "terminal" and out_dig is not None
+        ),
         "observation_mode": obs_mode,
         "progress_state": cell["progress_state"],
         "run_status": (
@@ -5931,3 +5952,192 @@ def audit_control(
         all_reasons=all_reasons,
         extra_isolated=extra_isolated,
     )
+
+
+# ---------------------------------------------------------------------------
+# Stable public helpers for downstream cross-batch & revision modules
+# ---------------------------------------------------------------------------
+
+AUDIT_SNAPSHOT_KEYS: frozenset[str] = frozenset(
+    {
+        "schema_version",
+        "audit_protocol_version",
+        "source_kind",
+        "experiment_id",
+        "executor_repo",
+        "observation_id",
+        "batch_id",
+        "batch_revision",
+        "plan_digest",
+        "projection_digest",
+        "manifest_sha256",
+        "cutoff_ts",
+        "witness_ref",
+        "witness_verified",
+        "witness_custodian_id",
+        "witness_source_origin",
+        "budget",
+        "admitted",
+        "isolated",
+        "charged",
+        "pending",
+        "charged_lower_bound",
+        "known_failures",
+        "budget_violation",
+        "missing_streams",
+        "unregistered_streams",
+        "missing_dispatches",
+        "unwitnessed_dispatches",
+        "isolated_dispatches",
+        "deduplicated_dispatches",
+        "zero_call_verified_cells",
+        "zero_call_unverified_cells",
+        "dispositions",
+        "receipt_keys",
+        "dispatch_ledger",
+        "stream_ledger",
+        "reasons",
+        "audit_digest",
+    }
+)
+
+
+def make_reason(
+    code: str,
+    path: str,
+    object_kind: str,
+    object_id: str | None = None,
+) -> dict[str, Any]:
+    """Build a canonical sanitized reason entry."""
+    return _make_reason(code, path, object_kind, object_id)
+
+
+def dedup_reasons(
+    reasons: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Deduplicate and canonically sort reason entries."""
+    plain = [
+        {
+            "code": str(r["code"]),
+            "path": str(r["path"]),
+            "object_kind": str(r["object_kind"]),
+            "object_id": (
+                None if r["object_id"] is None else str(r["object_id"])
+            ),
+        }
+        for r in reasons
+    ]
+    return _dedup_reasons(plain)
+
+
+def freeze_value(value: Any) -> Any:
+    """Recursively freeze mappings and sequences into immutable snapshots."""
+    return _freeze(value)
+
+
+def thaw_value(value: Any, path: str = "$") -> Any:
+    """Recursively convert frozen snapshots to plain JSON-safe values."""
+    return _thaw(value, path)
+
+
+def reject_bot_fields(value: Any, path: str = "$") -> None:
+    """Reject any Bot-only keys recursively inside Manuscript structures."""
+    _reject_bot_fields(value, path)
+
+
+def _is_valid_stream_label(item: Any) -> bool:
+    if not isinstance(item, str) or len(item) > 386:
+        return False
+    colons = [idx for idx, ch in enumerate(item) if ch == ":"]
+    if len(colons) < 2:
+        return False
+    for a_idx, i in enumerate(colons):
+        if i == 0 or i > 128 or not _ID_RE.fullmatch(item[:i]):
+            continue
+        next_idx = a_idx + 1
+        mid_start = i + 1
+        for j in colons[next_idx:]:
+            mid_len = j - mid_start
+            tail_start = j + 1
+            tail_len = len(item) - tail_start
+            if mid_len == 0 or mid_len > 128:
+                continue
+            if tail_len == 0 or tail_len > 128:
+                continue
+            if _ID_RE.fullmatch(item[mid_start:j]) and _ID_RE.fullmatch(
+                item[tail_start:]
+            ):
+                return True
+    return False
+
+
+def _validate_audit_snapshot_meta(
+    plain: Mapping[str, Any], path: str
+) -> None:
+    if _req_int(plain["schema_version"], f"{path}.schema_version") != (
+        SCHEMA_VERSION
+    ):
+        raise AuditError(
+            "invalid_format", f"{path}.schema_version"
+        ) from None
+    if plain["audit_protocol_version"] != AUDIT_PROTOCOL_VERSION:
+        raise AuditError(
+            "invalid_format", f"{path}.audit_protocol_version"
+        ) from None
+    _opt_reason(
+        plain["witness_source_origin"], f"{path}.witness_source_origin"
+    )
+    for int_field in (
+        "charged",
+        "pending",
+        "charged_lower_bound",
+        "known_failures",
+    ):
+        _req_int(plain[int_field], f"{path}.{int_field}", minimum=0)
+    for bool_field in (
+        "witness_verified",
+        "admitted",
+        "isolated",
+        "budget_violation",
+    ):
+        _req_bool(plain[bool_field], f"{path}.{bool_field}")
+    for stream_field in ("missing_streams", "unregistered_streams"):
+        seq = _req_seq(plain[stream_field], f"{path}.{stream_field}")
+        for idx, item in enumerate(seq):
+            if not _is_valid_stream_label(item):
+                raise AuditError(
+                    "invalid_format", f"{path}.{stream_field}[{idx}]"
+                ) from None
+    for id_list_field in (
+        "missing_dispatches",
+        "unwitnessed_dispatches",
+        "isolated_dispatches",
+        "deduplicated_dispatches",
+        "zero_call_verified_cells",
+        "zero_call_unverified_cells",
+    ):
+        seq = _req_seq(plain[id_list_field], f"{path}.{id_list_field}")
+        for idx, item in enumerate(seq):
+            _req_id(item, f"{path}.{id_list_field}[{idx}]")
+
+
+def verify_audit_integrity(
+    audit: Audit | Mapping[str, Any], path: str = "$"
+) -> str:
+    """Recompute and verify canonical audit_digest on an Audit or snapshot."""
+    if isinstance(audit, Audit):
+        plain = audit.to_dict()
+    elif isinstance(audit, Mapping):
+        plain = _thaw(audit, path)
+        _req_closed(plain, AUDIT_SNAPSHOT_KEYS, path)
+        _validate_audit_snapshot_meta(plain, path)
+    else:
+        raise AuditError("invalid_format", path) from None
+    supplied = _req_sha256(plain["audit_digest"], f"{path}.audit_digest")
+    body = {k: v for k, v in plain.items() if k != "audit_digest"}
+    computed = audit_common.canonical_json_digest(body)
+    if computed != supplied:
+        raise AuditError(
+            "audit_digest_mismatch", f"{path}.audit_digest"
+        ) from None
+    return computed
