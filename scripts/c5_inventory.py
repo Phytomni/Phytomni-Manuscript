@@ -3988,3 +3988,356 @@ def reconcile(
         reasons=tuple(c5_audit.freeze_value(r) for r in sorted_reasons),
         audit_digest=audit_digest,
     )
+
+
+# ---------------------------------------------------------------------------
+# Revision-selected reconciliation entry point (Task 24 -> Task 27 handoff)
+# ---------------------------------------------------------------------------
+
+REVISION_PROTOCOL_VERSION = "c5-revisions-v1"
+
+SELECTED_REVISION_KEYS: frozenset[str] = frozenset(
+    {
+        "schema_version",
+        "revision_protocol_version",
+        "experiment_id",
+        "plan_digest",
+        "executor_repo",
+        "batch_id",
+        "observation_id",
+        "requested_revision",
+        "selected_revision",
+        "manifest_sha256",
+        "manifest_raw_sha256",
+        "prior_manifest_sha256",
+        "cutoff_ts",
+        "exported_ts",
+        "chain_digests",
+        "usable",
+        "selected",
+        "auto_selected",
+        "explicitly_selected",
+        "isolated",
+        "common_cause_isolated",
+        "known_defective",
+        "new_conclusion_allowed",
+        "idempotent_duplicates",
+        "changed_cell_ids",
+        "visible_changed_cell_ids",
+        "unique_runs",
+        "conflict_branches",
+        "delivery_audit_digest",
+        "delivery",
+        "reasons",
+        "selection_digest",
+    }
+)
+
+
+def _merge_global_integrity(
+    global_integrity: Row | None, extra_codes: set[str]
+) -> Row | None:
+    if not extra_codes:
+        return global_integrity
+    parsed = _parse_global_integrity(global_integrity)
+    merged_codes = sorted(set(parsed["reason_codes"]) | extra_codes)
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "common_manifest_valid": parsed["common_manifest_valid"],
+        "shared_exporter_valid": parsed["shared_exporter_valid"],
+        "global_identity_valid": parsed["global_identity_valid"],
+        "global_authorization_valid": parsed["global_authorization_valid"],
+        "revoked_authority_refs": list(parsed["revoked_authority_refs"]),
+        "compromised_exporter_ids": list(parsed["compromised_exporter_ids"]),
+        "reason_codes": merged_codes,
+    }
+
+
+_BRANCH_SUMMARY_KEYS: frozenset[str] = frozenset(
+    {
+        "batch_revision",
+        "manifest_sha256",
+        "prior_manifest_sha256",
+        "exported_ts",
+        "isolated",
+    }
+)
+_UNIQUE_RUN_KEYS: frozenset[str] = frozenset({"cell_id", "run_id"})
+_FORBIDDEN_PRIVATE_KEYS_SEL: frozenset[str] = frozenset(
+    {
+        "arm_label_private",
+        "blind_key",
+        "blind_map",
+        "blind_mapping",
+        "evaluation_labels",
+        "gold",
+        "ground_truth",
+        "judgments",
+        "reviewers",
+        "rubric",
+        "standard_answer",
+    }
+)
+
+
+def _reject_private_keys_sel(node: Any, path: str) -> None:
+    stack: list[tuple[Any, str]] = [(node, path)]
+    while stack:
+        cur, cpath = stack.pop()
+        if isinstance(cur, Mapping):
+            for key, val in cur.items():
+                if not isinstance(key, str):
+                    raise InventoryError("invalid_format", cpath) from None
+                if key.lower() in _FORBIDDEN_PRIVATE_KEYS_SEL:
+                    raise InventoryError(
+                        "forbidden_private_field",
+                        _join(cpath, _safe_key(key.lower())),
+                    ) from None
+                stack.append((val, _join(cpath, _safe_key(key))))
+        elif isinstance(cur, (list, tuple)):
+            for idx, item in enumerate(cur):
+                stack.append((item, f"{cpath}[{idx}]"))
+
+
+def _validate_selected_row_fields(
+    plain: Mapping[str, Any], rpath: str
+) -> None:
+    _opt_int(
+        plain["requested_revision"], f"{rpath}.requested_revision", minimum=1
+    )
+    _opt_int(
+        plain["selected_revision"], f"{rpath}.selected_revision", minimum=1
+    )
+    _opt_sha256(plain["manifest_sha256"], f"{rpath}.manifest_sha256")
+    _opt_sha256(plain["manifest_raw_sha256"], f"{rpath}.manifest_raw_sha256")
+    _opt_sha256(
+        plain["prior_manifest_sha256"], f"{rpath}.prior_manifest_sha256"
+    )
+    _opt_ts(plain["cutoff_ts"], f"{rpath}.cutoff_ts")
+    _opt_ts(plain["exported_ts"], f"{rpath}.exported_ts")
+    _req_int(
+        plain["idempotent_duplicates"],
+        f"{rpath}.idempotent_duplicates",
+        minimum=0,
+    )
+    _opt_sha256(
+        plain["delivery_audit_digest"], f"{rpath}.delivery_audit_digest"
+    )
+    for idx, dig in enumerate(
+        _req_seq(plain["chain_digests"], f"{rpath}.chain_digests")
+    ):
+        _req_sha256(dig, f"{rpath}.chain_digests[{idx}]")
+    for field in ("changed_cell_ids", "visible_changed_cell_ids"):
+        for idx, cid in enumerate(_req_seq(plain[field], f"{rpath}.{field}")):
+            _req_id(cid, f"{rpath}.{field}[{idx}]")
+    for idx, ur in enumerate(
+        _req_seq(plain["unique_runs"], f"{rpath}.unique_runs")
+    ):
+        upath = f"{rpath}.unique_runs[{idx}]"
+        um = _req_closed(ur, _UNIQUE_RUN_KEYS, upath)
+        _req_id(um["cell_id"], f"{upath}.cell_id")
+        _req_id(um["run_id"], f"{upath}.run_id")
+    for idx, br in enumerate(
+        _req_seq(plain["conflict_branches"], f"{rpath}.conflict_branches")
+    ):
+        bpath = f"{rpath}.conflict_branches[{idx}]"
+        bm = _req_closed(br, _BRANCH_SUMMARY_KEYS, bpath)
+        _req_int(bm["batch_revision"], f"{bpath}.batch_revision", minimum=1)
+        _req_sha256(bm["manifest_sha256"], f"{bpath}.manifest_sha256")
+        _opt_sha256(
+            bm["prior_manifest_sha256"], f"{bpath}.prior_manifest_sha256"
+        )
+        _req_ts(bm["exported_ts"], f"{bpath}.exported_ts")
+        _req_bool(bm["isolated"], f"{bpath}.isolated")
+    if plain["delivery"] is not None and not isinstance(
+        plain["delivery"], Mapping
+    ):
+        raise InventoryError("invalid_format", f"{rpath}.delivery") from None
+
+
+def reconcile_selected(
+    plan: Row,
+    selected_revisions: Rows,
+    *,
+    scores: Rows = (),
+    global_integrity: Row | None = None,
+    require_all_usable: bool = False,
+    allow_historical_lock: bool = False,
+) -> Audit:
+    """Reconcile a frozen plan using verified output of ``select_revisions``.
+
+    Validates each revision selection row's closed schema and cryptographic
+    ``selection_digest``, enforces a unique revision per partition (never
+    selecting between competing revisions), excludes unusable or known-
+    defective packs from new conclusions, propagates global revision blocks,
+    and delegates to :func:`reconcile`.
+    """
+    try:
+        frozen_plan = c5_plan.freeze_plan(plan)
+    except c5_plan.PlanContractError as exc:
+        raise InventoryError(exc.code, exc.path) from None
+
+    exp_id = str(frozen_plan["experiment_id"])
+    plan_digest = str(frozen_plan["plan_digest"])
+    seq = _req_seq(selected_revisions, "selected_revisions")
+
+    seen_parts: set[tuple[str, str]] = set()
+    seen_obs: set[str] = set()
+    bot_deliveries: list[Row] = []
+    man_deliveries: list[Row] = []
+    extra_global_codes: set[str] = set()
+
+    for idx, item in enumerate(seq):
+        rpath = f"selected_revisions[{idx}]"
+        plain = _thaw_clean(item, rpath)
+        _reject_private_keys_sel(plain, rpath)
+        _req_closed(plain, SELECTED_REVISION_KEYS, rpath)
+
+        if (
+            _req_int(plain["schema_version"], f"{rpath}.schema_version")
+            != SCHEMA_VERSION
+        ):
+            raise InventoryError(
+                "invalid_format", f"{rpath}.schema_version"
+            ) from None
+        if plain["revision_protocol_version"] != REVISION_PROTOCOL_VERSION:
+            raise InventoryError(
+                "invalid_format", f"{rpath}.revision_protocol_version"
+            ) from None
+
+        supplied_dig = _req_sha256(
+            plain["selection_digest"], f"{rpath}.selection_digest"
+        )
+        body = {k: v for k, v in plain.items() if k != "selection_digest"}
+        if audit_common.canonical_json_digest(body) != supplied_dig:
+            raise InventoryError(
+                "selection_digest_mismatch", f"{rpath}.selection_digest"
+            ) from None
+
+        row_exp = _req_id(plain["experiment_id"], f"{rpath}.experiment_id")
+        row_pdig = _req_sha256(plain["plan_digest"], f"{rpath}.plan_digest")
+        if row_exp != exp_id or row_pdig != plan_digest:
+            raise InventoryError("plan_mismatch", rpath) from None
+
+        exec_repo = _req_enum(
+            plain["executor_repo"],
+            ALLOWED_EXECUTORS,
+            f"{rpath}.executor_repo",
+        )
+        batch_id = _req_id(plain["batch_id"], f"{rpath}.batch_id")
+        pk = (exec_repo, batch_id)
+        if pk in seen_parts:
+            raise InventoryError(
+                "duplicate_partition_selection", f"{rpath}.batch_id"
+            ) from None
+        seen_parts.add(pk)
+
+        obs_id = _opt_id(plain["observation_id"], f"{rpath}.observation_id")
+        if obs_id is not None:
+            seen_obs.add(obs_id)
+
+        auto_sel = _req_bool(plain["auto_selected"], f"{rpath}.auto_selected")
+        if auto_sel:
+            raise InventoryError(
+                "auto_selection_forbidden", f"{rpath}.auto_selected"
+            ) from None
+
+        explicit_sel = _req_bool(
+            plain["explicitly_selected"], f"{rpath}.explicitly_selected"
+        )
+        usable = _req_bool(plain["usable"], f"{rpath}.usable")
+        selected = _req_bool(plain["selected"], f"{rpath}.selected")
+        isolated = _req_bool(plain["isolated"], f"{rpath}.isolated")
+        cc_iso = _req_bool(
+            plain["common_cause_isolated"], f"{rpath}.common_cause_isolated"
+        )
+        known_def = _req_bool(
+            plain["known_defective"], f"{rpath}.known_defective"
+        )
+        new_ok = _req_bool(
+            plain["new_conclusion_allowed"],
+            f"{rpath}.new_conclusion_allowed",
+        )
+        if known_def and new_ok:
+            raise InventoryError(
+                "invalid_format", f"{rpath}.new_conclusion_allowed"
+            ) from None
+        if usable and not explicit_sel:
+            raise InventoryError(
+                "implicit_selection_forbidden", f"{rpath}.explicitly_selected"
+            ) from None
+        _validate_selected_row_fields(plain, rpath)
+
+        reasons = _parse_reasons_list(plain["reasons"], f"{rpath}.reasons")
+        rcodes = {r["code"] for r in reasons}
+        extra_global_codes.update(rcodes & GLOBAL_FAILURE_CODES)
+        if rcodes & {"cross_window_splicing", "observation_window_mismatch"}:
+            extra_global_codes.add("observation_window_mismatch")
+        if "unknown_common_cause_scope" in rcodes:
+            extra_global_codes.add("global_integrity_failure")
+
+        allowed_to_feed = (
+            usable
+            and selected
+            and explicit_sel
+            and not isolated
+            and not cc_iso
+            and (new_ok or allow_historical_lock)
+        )
+        if not allowed_to_feed:
+            if require_all_usable:
+                raise InventoryError(
+                    "unusable_revision_selection", rpath
+                ) from None
+            continue
+
+        delivery = plain["delivery"]
+        if not isinstance(delivery, Mapping):
+            raise InventoryError("invalid_format", f"{rpath}.delivery") from (
+                None
+            )
+        _req_sha256(
+            plain["delivery_audit_digest"], f"{rpath}.delivery_audit_digest"
+        )
+        sel_rev = _req_int(
+            plain["selected_revision"],
+            f"{rpath}.selected_revision",
+            minimum=1,
+        )
+        man_sha = _req_sha256(
+            plain["manifest_sha256"], f"{rpath}.manifest_sha256"
+        )
+        man_raw_sha = _req_sha256(
+            plain["manifest_raw_sha256"], f"{rpath}.manifest_raw_sha256"
+        )
+        if man_sha != man_raw_sha:
+            raise InventoryError(
+                "manifest_digest_mismatch", f"{rpath}.manifest_raw_sha256"
+            ) from None
+        if (
+            delivery.get("executor_repo") != exec_repo
+            or delivery.get("batch_id") != batch_id
+            or delivery.get("observation_id") != obs_id
+            or delivery.get("batch_revision") != sel_rev
+            or delivery.get("manifest_sha256") != man_sha
+        ):
+            raise InventoryError("delivery_selection_mismatch", rpath) from (
+                None
+            )
+
+        if exec_repo == "bot":
+            bot_deliveries.append(delivery)
+        else:
+            man_deliveries.append(delivery)
+
+    if len(seen_obs) > 1:
+        extra_global_codes.add("observation_window_mismatch")
+
+    merged_gi = _merge_global_integrity(global_integrity, extra_global_codes)
+    return reconcile(
+        frozen_plan,
+        tuple(bot_deliveries),
+        tuple(man_deliveries),
+        scores=scores,
+        global_integrity=merged_gi,
+    )
