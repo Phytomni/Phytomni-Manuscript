@@ -2507,6 +2507,27 @@ def _validate_manifest_schema(manifest: Any) -> dict[str, Any]:
     return _thaw(m)
 
 
+def validate_control_manifest(manifest: Row) -> dict[str, Any]:
+    """Public closed-schema validator for Manuscript control-manifest.json."""
+    return _validate_manifest_schema(_thaw(manifest))
+
+
+def validate_sealed_control_row(
+    row: Row,
+    experiment_id: str,
+    path: str,
+    *,
+    allow_strip_in_memory: bool = False,
+) -> dict[str, Any]:
+    """Public closed-schema validator for one sealed Manuscript control row."""
+    return _validate_sealed_control_row(
+        row,
+        experiment_id,
+        path,
+        allow_strip_in_memory=allow_strip_in_memory,
+    )
+
+
 def _verify_separate_witness(
     witness_root: Path,
     manifest: Row,

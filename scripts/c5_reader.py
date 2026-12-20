@@ -894,7 +894,10 @@ def _validate_model(obj: Any, model_name: str, path: str) -> Mapping[str, Any]:
 
 
 def _read_bounded_fd(fd: int, max_file_bytes: int, path: str) -> bytes:
-    st = os.fstat(fd)
+    try:
+        st = os.fstat(fd)
+    except OSError:
+        raise ReaderError("file_integrity_mismatch", path) from None
     if not stat.S_ISREG(st.st_mode):
         raise ReaderError("file_integrity_mismatch", path) from None
     if st.st_size > max_file_bytes:
@@ -903,7 +906,10 @@ def _read_bounded_fd(fd: int, max_file_bytes: int, path: str) -> bytes:
     total = 0
     limit = max_file_bytes + 1
     while total < limit:
-        chunk = os.read(fd, min(65536, limit - total))
+        try:
+            chunk = os.read(fd, min(65536, limit - total))
+        except OSError:
+            raise ReaderError("file_integrity_mismatch", path) from None
         if not chunk:
             break
         chunks.append(chunk)
@@ -964,7 +970,12 @@ def _open_checked_dir(target: Path, err_path: str) -> int:
                 ) from None
             os.close(cur_fd)
             cur_fd = next_fd
-        if not stat.S_ISDIR(os.fstat(cur_fd).st_mode):
+        try:
+            if not stat.S_ISDIR(os.fstat(cur_fd).st_mode):
+                raise ReaderError(
+                    "file_integrity_mismatch", err_path
+                ) from None
+        except OSError:
             raise ReaderError("file_integrity_mismatch", err_path) from None
     except BaseException:
         os.close(cur_fd)
@@ -976,7 +987,10 @@ def _read_pack_bytes(root: Path, *, max_file_bytes: int) -> dict[str, bytes]:
     _check_max_file_bytes(max_file_bytes)
     dir_fd = _open_checked_dir(root, "root")
     try:
-        entries = os.listdir(dir_fd)
+        try:
+            entries = os.listdir(dir_fd)
+        except OSError:
+            raise ReaderError("file_integrity_mismatch", "raw_files") from None
         if len(entries) != len(set(entries)):
             raise ReaderError("duplicate_key", "raw_files") from None
         entry_set = set(entries)
@@ -2410,3 +2424,194 @@ def verify_receipts(
                 )
             )
     return tuple(results)
+
+
+# ---------------------------------------------------------------------------
+# Public API 4: validate_pack & read_and_audit_batch (Task 22 integration)
+# ---------------------------------------------------------------------------
+
+
+def _thaw_value(value: Any, path: str) -> Any:
+    if value is None or isinstance(value, (bool, int)):
+        return value
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ReaderError("invalid_format", path) from None
+        return value
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8", "strict")
+        except UnicodeEncodeError:
+            raise ReaderError("invalid_format", path) from None
+        return value
+    if isinstance(value, Mapping):
+        out: dict[str, Any] = {}
+        for k, v in value.items():
+            if not isinstance(k, str):
+                raise ReaderError("invalid_format", path) from None
+            try:
+                k.encode("utf-8", "strict")
+            except UnicodeEncodeError:
+                raise ReaderError("invalid_format", path) from None
+            out[k] = _thaw_value(v, _join(path, _safe_key(k)))
+        return out
+    if isinstance(value, (list, tuple)):
+        return [
+            _thaw_value(item, f"{path}[{idx}]")
+            for idx, item in enumerate(value)
+        ]
+    raise ReaderError("invalid_format", path) from None
+
+
+def validate_pack(pack: Pack) -> str:
+    """Validate an in-memory Pack against all C5 schema & graph invariants.
+
+    Returns the verified canonical manifest SHA-256 hex digest.
+    """
+    if not isinstance(pack, Pack):
+        raise ReaderError("invalid_format", "pack") from None
+
+    manifest_obj = _thaw_value(pack.manifest, "manifest")
+    manifest = _validate_model(manifest_obj, "BatchManifestV1", "manifest")
+
+    tables: dict[str, list[dict[str, Any]]] = {}
+    for tname, _, model_name in _TABLE_SPECS:
+        raw_seq = getattr(pack, tname, None)
+        if isinstance(raw_seq, (str, bytes, bytearray)) or not isinstance(
+            raw_seq, Sequence
+        ):
+            raise ReaderError("invalid_format", tname) from None
+        rows_list: list[dict[str, Any]] = []
+        for idx, row in enumerate(raw_seq):
+            row_path = f"{tname}[{idx}]"
+            thawed = _thaw_value(row, row_path)
+            if not isinstance(thawed, dict):
+                raise ReaderError("invalid_format", row_path) from None
+            _validate_model(thawed, model_name, row_path)
+            rows_list.append(thawed)
+        tables[tname] = rows_list
+
+    exp_id = manifest["experiment_id"]
+    for tname, _, _ in _TABLE_SPECS:
+        for idx, row in enumerate(tables[tname]):
+            if row["experiment_id"] != exp_id:
+                raise ReaderError(
+                    "parent_mismatch", f"{tname}[{idx}].experiment_id"
+                ) from None
+
+    _check_ordering_and_uniqueness(tables)
+
+    scenario_cells = [r["cell_id"] for r in tables["scenarios"]]
+    assigned_set = set(scenario_cells)
+    if manifest["assigned_cell_count"] != len(assigned_set):
+        raise ReaderError(
+            "assigned_cell_mismatch", "manifest.assigned_cell_count"
+        ) from None
+    if manifest["assigned_cell_set_digest"] != (
+        c5_digests.assigned_cell_set_digest(scenario_cells)
+    ):
+        raise ReaderError(
+            "digest_mismatch", "manifest.assigned_cell_set_digest"
+        ) from None
+    if manifest["batch_revision"] > 1:
+        prev_cid: str | None = None
+        for idx, cid in enumerate(manifest["changed_cell_ids"]):
+            if prev_cid is not None:
+                if cid == prev_cid:
+                    raise ReaderError(
+                        "duplicate_key", f"manifest.changed_cell_ids[{idx}]"
+                    ) from None
+                if cid < prev_cid:
+                    raise ReaderError(
+                        "unsorted_records", f"manifest.changed_cell_ids[{idx}]"
+                    ) from None
+            prev_cid = cid
+            if cid not in assigned_set:
+                raise ReaderError(
+                    "assigned_cell_mismatch",
+                    f"manifest.changed_cell_ids[{idx}]",
+                ) from None
+
+    (
+        scenarios_by_cell,
+        turns_by_key,
+        runs_by_key,
+        stages_by_key,
+        wu_by_key,
+        attempts_by_dispatch,
+    ) = _check_parent_chain_and_dags(tables)
+
+    _check_streams_and_causal_dag(
+        manifest,
+        tables["events"],
+        scenarios_by_cell,
+        turns_by_key,
+        runs_by_key,
+        stages_by_key,
+        wu_by_key,
+        attempts_by_dispatch,
+    )
+
+    _check_stage_and_run_digests(
+        tables["runs"],
+        tables["stages"],
+        tables["work_units"],
+        tables["attempts"],
+        tables["events"],
+    )
+
+    rows_by_file = {fname: tables[tname] for tname, fname, _ in _TABLE_SPECS}
+    for idx, fentry in enumerate(manifest["files"]):
+        if fentry["path"] != PACK_JSONL_FILES[idx]:
+            raise ReaderError(
+                "unsorted_records", f"manifest.files[{idx}].path"
+            ) from None
+        fname = fentry["path"]
+        rows = rows_by_file[fname]
+        raw = c5_digests.canonical_jsonl_bytes(rows)
+        if fentry["row_count"] != len(rows):
+            raise ReaderError(
+                "file_integrity_mismatch", f"manifest.files[{idx}].row_count"
+            ) from None
+        if fentry["byte_length"] != len(raw):
+            raise ReaderError(
+                "file_integrity_mismatch", f"manifest.files[{idx}].byte_length"
+            ) from None
+        if fentry["sha256"] != audit_common.sha256_bytes(raw):
+            raise ReaderError(
+                "digest_mismatch", f"manifest.files[{idx}].sha256"
+            ) from None
+
+    canon_manifest = audit_common.canonical_json_bytes(manifest_obj)
+    sha_nl = audit_common.sha256_bytes(canon_manifest + b"\n")
+    sha_plain = audit_common.sha256_bytes(canon_manifest)
+    raw_sha = pack.raw_manifest_sha256
+    if raw_sha == "":
+        return sha_nl
+    if not isinstance(raw_sha, str) or not _SHA256_RE.fullmatch(raw_sha):
+        raise ReaderError("invalid_format", "pack.raw_manifest_sha256") from (
+            None
+        )
+    if raw_sha not in (sha_nl, sha_plain):
+        raise ReaderError(
+            "digest_mismatch", "pack.raw_manifest_sha256"
+        ) from None
+    return raw_sha
+
+
+def read_and_audit_batch(
+    root: Path,
+    registration: Row,
+    assigned: Rows,
+    witness: Row,
+    attestations: Rows = (),
+    *,
+    max_file_bytes: int = 64 * 1024 * 1024,
+) -> Any:
+    """Read a C5 batch from disk and audit it against independent evidence."""
+    from scripts import c5_audit
+
+    pack = read_batch(
+        root, registration, assigned, max_file_bytes=max_file_bytes
+    )
+    return c5_audit.audit_batch(pack, witness, attestations)
