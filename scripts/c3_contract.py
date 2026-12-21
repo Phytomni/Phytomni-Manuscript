@@ -520,9 +520,7 @@ def _req_enum(value: Any, allowed: frozenset[str], path: str) -> str:
 
 
 def _req_const(value: Any, expected: Any, path: str) -> Any:
-    if isinstance(expected, int) and isinstance(value, bool):
-        raise _fail(path, f"expected constant {expected!r}")
-    if value != expected:
+    if type(value) is not type(expected) or value != expected:
         raise _fail(path, f"expected constant {expected!r}")
     return value
 
@@ -934,6 +932,45 @@ def _check_evidence_table_invariants(
             )
 
 
+def _check_record_header_invariants(
+    *,
+    record_kind: str,
+    verification_id: str,
+    parent_verification_id: str | None,
+    inventory_status: str,
+    verification_status: str,
+    incomplete_reason: str | None,
+    path_prefix: str = "",
+    allow_not_collected: bool = False,
+) -> None:
+    parent_path = _child(path_prefix, "parent_verification_id")
+    if record_kind == "initial" and parent_verification_id is not None:
+        raise _fail(
+            parent_path, "initial record forbids parent_verification_id"
+        )
+    if record_kind in ("supplement", "recheck"):
+        if parent_verification_id is None:
+            raise _fail(
+                parent_path, f"{record_kind} requires parent_verification_id"
+            )
+        if parent_verification_id == verification_id:
+            raise _fail(
+                parent_path,
+                "parent_verification_id cannot self-link",
+                conflict=True,
+            )
+    if not allow_not_collected and inventory_status == "not_collected":
+        raise _fail(
+            _child(path_prefix, "inventory_status"),
+            "collected record forbids inventory_status='not_collected'",
+        )
+    if verification_status == "incomplete" and incomplete_reason is None:
+        raise _fail(
+            _child(path_prefix, "incomplete_reason"),
+            "incomplete record requires incomplete_reason",
+        )
+
+
 def _validate_bundle(
     obj: Any, *, answer_text: str | None = None
 ) -> dict[str, Any]:
@@ -947,23 +984,6 @@ def _validate_bundle(
     parent_id = _req_opt_id(
         data["parent_verification_id"], "parent_verification_id"
     )
-    if record_kind == "initial" and parent_id is not None:
-        raise _fail(
-            "parent_verification_id",
-            "initial record forbids parent_verification_id",
-        )
-    if record_kind in ("supplement", "recheck"):
-        if parent_id is None:
-            raise _fail(
-                "parent_verification_id",
-                f"{record_kind} requires parent_verification_id",
-            )
-        if parent_id == ver_id:
-            raise _fail(
-                "parent_verification_id",
-                "parent_verification_id cannot self-link",
-                conflict=True,
-            )
     _req_str(data["scope_summary"], "scope_summary")
     inv_status = _req_enum(
         data["inventory_status"], _INVENTORY_STATUS, "inventory_status"
@@ -974,11 +994,15 @@ def _validate_bundle(
     inc_reason = _req_opt_str(
         data["incomplete_reason"], "incomplete_reason", non_blank=True
     )
-    if ver_status == "incomplete" and inc_reason is None:
-        raise _fail(
-            "incomplete_reason",
-            "incomplete bundle requires incomplete_reason",
-        )
+    _check_record_header_invariants(
+        record_kind=record_kind,
+        verification_id=ver_id,
+        parent_verification_id=parent_id,
+        inventory_status=inv_status,
+        verification_status=ver_status,
+        incomplete_reason=inc_reason,
+        allow_not_collected=True,
+    )
     claim_count = _req_int(data["claim_count"], "claim_count")
     row_count = _req_int(data["row_count"], "row_count")
     materials = _req_list(data["material_summary"], "material_summary")
@@ -1467,13 +1491,32 @@ def _validate_export_record(rec_lines: list[dict[str, Any]]) -> dict[str, Any]:
             or header["content_sha256"] is None
         ):
             raise _fail("header.bundle_state", "invalid empty header")
-    elif (
-        header["claim_count"] + header["row_count"] <= 0
-        or header["verification_id"] is None
-        or header["record_kind"] is None
-        or header["content_sha256"] is None
-    ):
-        raise _fail("header.bundle_state", "invalid present header")
+        _check_record_header_invariants(
+            record_kind=header["record_kind"],
+            verification_id=header["verification_id"],
+            parent_verification_id=header["parent_verification_id"],
+            inventory_status=header["inventory_status"],
+            verification_status=header["verification_status"],
+            incomplete_reason=header["incomplete_reason"],
+            path_prefix="header",
+        )
+    else:
+        if (
+            header["claim_count"] + header["row_count"] <= 0
+            or header["verification_id"] is None
+            or header["record_kind"] is None
+            or header["content_sha256"] is None
+        ):
+            raise _fail("header.bundle_state", "invalid present header")
+        _check_record_header_invariants(
+            record_kind=header["record_kind"],
+            verification_id=header["verification_id"],
+            parent_verification_id=header["parent_verification_id"],
+            inventory_status=header["inventory_status"],
+            verification_status=header["verification_status"],
+            incomplete_reason=header["incomplete_reason"],
+            path_prefix="header",
+        )
 
     for field in (
         "batch_id",
@@ -1833,13 +1876,25 @@ def verify_vendored_pack(pack_dir: Path, lock_path: Path) -> dict[str, Any]:
     """Verify vendored pack integrity against an out-of-pack approval lock."""
     pack = Path(pack_dir)
     lock_file = Path(lock_path)
+    try:
+        audit_common.reject_symlink_components(lock_file)
+    except ValueError as exc:
+        raise _fail("lock", str(exc)) from exc
     if lock_file.is_symlink() or not lock_file.is_file():
         raise _fail("lock", "external lock file is missing or not a file")
+    try:
+        audit_common.reject_symlink_components(pack)
+    except ValueError as exc:
+        raise _fail("pack", str(exc)) from exc
+    if pack.is_symlink() or not pack.is_dir():
+        raise _fail("pack", "vendored pack directory does not exist")
+    pack_resolved = pack.resolve(strict=True)
+    lock_resolved = lock_file.resolve(strict=True)
+    if lock_resolved.is_relative_to(pack_resolved):
+        raise _fail("lock", "external lock file cannot reside inside pack")
     lock = _validate_lock_object(
         parse_strict_json(lock_file.read_bytes(), field_path="lock"), "lock"
     )
-    if not pack.is_dir():
-        raise _fail("pack", "vendored pack directory does not exist")
     manifest_file = pack / vc.MANIFEST_NAME
     source_file = pack / vc.SOURCE_NAME
     if manifest_file.is_symlink() or not manifest_file.is_file():

@@ -651,3 +651,161 @@ def test_strict_json_and_module_independence(tmp_path: Path) -> None:
         timeout=10,
     )
     assert proc.returncode == 0, proc.stderr
+
+
+def test_integer_constants_reject_float_equivalents() -> None:
+    empty = json.loads(
+        _read_fixture("fixtures/valid/empty_inventory_bundle.json").decode(
+            "utf-8"
+        )
+    )
+    empty["schema_version"] = 2.0
+    with pytest.raises(c3.C3ContractError) as exc_bundle:
+        c3.read_bundle(_to_bytes(empty))
+    assert exc_bundle.value.reason_code == "invalid_format"
+    assert exc_bundle.value.field_path == "schema_version"
+
+    legacy = json.loads(
+        _read_fixture("fixtures/valid/s6_legacy_uncollected.json").decode(
+            "utf-8"
+        )
+    )
+    legacy["source_schema_version"] = 1.0
+    with pytest.raises(c3.C3ContractError) as exc_legacy:
+        c3.read_legacy_uncollected(_to_bytes(legacy))
+    assert exc_legacy.value.reason_code == "invalid_format"
+    assert exc_legacy.value.field_path == "source_schema_version"
+
+    recipe = json.loads(
+        _read_fixture("fixtures/valid/s19_size_boundary_recipe.json").decode(
+            "utf-8"
+        )
+    )
+    recipe["recipe_version"] = 1.0
+    with pytest.raises(c3.C3ContractError) as exc_recipe:
+        c3.reconstruct_s19_bundle(_to_bytes(recipe))
+    assert exc_recipe.value.reason_code == "invalid_format"
+    assert exc_recipe.value.field_path == "recipe_version"
+
+
+def test_verify_vendored_pack_rejects_in_pack_lock_and_symlink_pack(
+    tmp_path: Path,
+) -> None:
+    pack_copy = tmp_path / "v2"
+    lock_copy = tmp_path / "v2.lock.json"
+    shutil.copytree(PACK, pack_copy)
+    shutil.copy2(LOCK_PATH, lock_copy)
+
+    # Passing an in-pack file (such as SOURCE.json) as the lock must fail.
+    with pytest.raises(c3.C3ContractError) as exc_in_pack:
+        c3.verify_vendored_pack(pack_copy, pack_copy / vc.SOURCE_NAME)
+    assert exc_in_pack.value.reason_code == "invalid_format"
+    assert exc_in_pack.value.field_path == "lock"
+
+    # Relative traversal back into the pack must also fail.
+    traversal = pack_copy / ".." / "v2" / vc.SOURCE_NAME
+    with pytest.raises(c3.C3ContractError) as exc_trav:
+        c3.verify_vendored_pack(pack_copy, traversal)
+    assert exc_trav.value.reason_code == "invalid_format"
+    assert exc_trav.value.field_path == "lock"
+
+    # Symlinked pack directory must be rejected.
+    pack_link = tmp_path / "v2_link"
+    pack_link.symlink_to(pack_copy, target_is_directory=True)
+    with pytest.raises(c3.C3ContractError) as exc_link:
+        c3.verify_vendored_pack(pack_link, lock_copy)
+    assert exc_link.value.reason_code == "invalid_format"
+    assert exc_link.value.field_path == "pack"
+
+    # Lock reached through a symlinked directory pointing into the pack fails.
+    with pytest.raises(c3.C3ContractError) as exc_lock_link:
+        c3.verify_vendored_pack(pack_copy, pack_link / vc.SOURCE_NAME)
+    assert exc_lock_link.value.reason_code == "invalid_format"
+    assert exc_lock_link.value.field_path == "lock"
+
+
+def test_jsonl_export_enforces_header_invariants_for_empty_and_present() -> (
+    None
+):
+    raw_lines = _read_fixture(
+        "fixtures/valid/web_export_sequence.jsonl"
+    ).decode("utf-8").splitlines()
+    # Record 1 (lines 0..5) is present; record 2 (lines 6..7) is empty.
+    present_lines = [json.loads(line) for line in raw_lines[:6]]
+    empty_lines = [json.loads(line) for line in raw_lines[6:8]]
+    for obj in empty_lines:
+        obj["record_seq"] = 1
+
+    def _encode(objs: list[dict[str, Any]]) -> bytes:
+        return (
+            "\n".join(json.dumps(obj, separators=(",", ":")) for obj in objs)
+            + "\n"
+        ).encode("utf-8")
+
+    cases: list[tuple[str, list[dict[str, Any]], Any, str, str]] = [
+        (
+            "present_initial_with_parent",
+            present_lines,
+            lambda h: h.update(parent_verification_id="ver-parent"),
+            "invalid_format",
+            "header.parent_verification_id",
+        ),
+        (
+            "present_supplement_missing_parent",
+            present_lines,
+            lambda h: h.update(
+                record_kind="supplement", parent_verification_id=None
+            ),
+            "invalid_format",
+            "header.parent_verification_id",
+        ),
+        (
+            "present_recheck_self_link",
+            present_lines,
+            lambda h: h.update(
+                record_kind="recheck",
+                parent_verification_id=h["verification_id"],
+            ),
+            "identifier_conflict",
+            "header.parent_verification_id",
+        ),
+        (
+            "present_not_collected",
+            present_lines,
+            lambda h: h.update(inventory_status="not_collected"),
+            "invalid_format",
+            "header.inventory_status",
+        ),
+        (
+            "present_incomplete_without_reason",
+            present_lines,
+            lambda h: h.update(
+                verification_status="incomplete", incomplete_reason=None
+            ),
+            "invalid_format",
+            "header.incomplete_reason",
+        ),
+        (
+            "empty_not_collected",
+            empty_lines,
+            lambda h: h.update(inventory_status="not_collected"),
+            "invalid_format",
+            "header.inventory_status",
+        ),
+        (
+            "empty_incomplete_without_reason",
+            empty_lines,
+            lambda h: h.update(
+                verification_status="incomplete", incomplete_reason=None
+            ),
+            "invalid_format",
+            "header.incomplete_reason",
+        ),
+    ]
+    for label, base, mutate, exp_code, exp_path in cases:
+        mutated = copy.deepcopy(base)
+        mutate(mutated[0])
+        with pytest.raises(c3.C3ContractError) as exc_info:
+            c3.read_jsonl_export(_encode(mutated))
+        assert exc_info.value.reason_code == exp_code, label
+        assert exc_info.value.field_path == exp_path, label
