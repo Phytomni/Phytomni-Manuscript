@@ -388,7 +388,7 @@
     },
     {
       "id": "invalid_bundle_duplicate_json_key",
-      "path": "fixtures/invalid/invalid_bundle_duplicate_json_key.json",
+      "path": "fixtures/invalid/invalid_bundle_duplicate_json_key.txt",
       "kind": "bundle",
       "scenarios": [
         "S21"

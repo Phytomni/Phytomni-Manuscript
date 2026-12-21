@@ -1,6 +1,6 @@
 {
-  "commit": "357c0fb070020fbccc19cf0f4d78858ff8292288",
-  "manifest_sha256": "31fe3e3ce7b172f4a6da4fcde3d605f6f74ddea102018908ce8bdc92a4754b6b",
+  "commit": "9c698a87818d3b60ac213666bd996e46ce3acc77",
+  "manifest_sha256": "42256b0015f75e91e1ce9ef3236a4654595b23eb60b61e6b00cd4e3a2e1e1e38",
   "path": "docs/contracts/claim-evidence/v2",
   "repo": "Phytomni-Bot",
   "schema_version": 2
