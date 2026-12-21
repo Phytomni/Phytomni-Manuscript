@@ -193,12 +193,78 @@ _WITNESS_OPTIONAL_KEYS = frozenset(
         "witness_manifest_sha256",
         "streams_sha256",
         "sends_sha256",
+        "attestations_sha256",
+        "custodian_attestations",
         "streams_file",
         "sends_file",
         "zero_call_cells",
         "zero_call_proofs",
         "sends",
         "external_dispatches",
+    }
+)
+_BOT_SEND_EXTRA_KEYS = frozenset(
+    {
+        "permit_id",
+        "generation",
+        "halt_version",
+        "holder_ref",
+        "process_identity",
+        "metering_boundary",
+        "recorded_ts",
+        "settlement_state",
+        "settled_ts",
+        "error_code",
+        "usage",
+        "call_ledger_ref",
+    }
+)
+_BOT_SETTLEMENT_STATES = frozenset(
+    {
+        "in_flight",
+        "settled_consumed",
+        "settled_released",
+        "pending_unknown",
+        "unsettled",
+    }
+)
+_BOT_ATT_KEYS = frozenset(
+    {
+        "schema_version",
+        "experiment_id",
+        "batch_id",
+        "observation_id",
+        "executor_repo",
+        "custodian_id",
+        "custodian_kind",
+        "witness_ref",
+        "cutoff_ts",
+        "witness_manifest_sha256",
+        "streams_sha256",
+        "sends_sha256",
+        "metering_boundaries",
+        "tool_categories",
+        "zero_call_close_conditions",
+        "initial_streams",
+        "stream_details",
+        "zero_call_cells",
+        "cell_attestations",
+    }
+)
+_BOT_CELL_ATT_KEYS = frozenset(
+    {
+        "cell_id",
+        "stream_ids",
+        "dispatch_count",
+        "tool_dispatch_count",
+        "confirmed_sent_count",
+        "failed_count",
+        "proved_unsent_count",
+        "unknown_count",
+        "zero_call",
+        "zero_tool_call",
+        "verified",
+        "reasons",
     }
 )
 _STREAM_REQUIRED_KEYS = frozenset(
@@ -732,9 +798,174 @@ def _parse_witness(
         "sends_sha256": _opt_sha256(
             obj.get("sends_sha256"), "witness.sends_sha256"
         ),
+        "attestations_sha256": _opt_sha256(
+            obj.get("attestations_sha256"), "witness.attestations_sha256"
+        ),
+        "custodian_attestations": None,
         "streams_file": None,
         "sends_file": None,
     }
+
+    is_bot_custodian = (
+        parsed["executor_repo"] == "bot"
+        and parsed["witness_kind"] == "bot_witness_custodian"
+    )
+    if obj.get("custodian_attestations") is not None:
+        if not is_bot_custodian:
+            raise AuditError(
+                "unexpected_field", "witness.custodian_attestations"
+            ) from None
+        ca_obj = _req_closed(
+            obj["custodian_attestations"],
+            _BOT_ATT_KEYS,
+            "witness.custodian_attestations",
+        )
+        if (
+            _req_int(
+                ca_obj["schema_version"],
+                "witness.custodian_attestations.schema_version",
+            )
+            != SCHEMA_VERSION
+        ):
+            raise AuditError(
+                "invalid_format",
+                "witness.custodian_attestations.schema_version",
+            ) from None
+        ca_zc_seq = _req_seq(
+            ca_obj["zero_call_cells"],
+            "witness.custodian_attestations.zero_call_cells",
+        )
+        ca_zc_set: set[str] = set()
+        for zidx, zcid in enumerate(ca_zc_seq):
+            clean_z = _req_id(
+                zcid,
+                f"witness.custodian_attestations.zero_call_cells[{zidx}]",
+            )
+            if clean_z in ca_zc_set:
+                raise AuditError(
+                    "duplicate_key",
+                    f"witness.custodian_attestations.zero_call_cells[{zidx}]",
+                ) from None
+            ca_zc_set.add(clean_z)
+        ca_cells_seq = _req_seq(
+            ca_obj["cell_attestations"],
+            "witness.custodian_attestations.cell_attestations",
+        )
+        ca_cells: list[dict[str, Any]] = []
+        seen_ca_cells: set[str] = set()
+        for cidx, citem in enumerate(ca_cells_seq):
+            cpath = f"witness.custodian_attestations.cell_attestations[{cidx}]"
+            cobj = _req_closed(citem, _BOT_CELL_ATT_KEYS, cpath)
+            ccid = _req_id(cobj["cell_id"], f"{cpath}.cell_id")
+            if ccid in seen_ca_cells:
+                raise AuditError(
+                    "duplicate_key", f"{cpath}.cell_id"
+                ) from None
+            seen_ca_cells.add(ccid)
+            sids_seq = _req_seq(cobj["stream_ids"], f"{cpath}.stream_ids")
+            rsns_seq = _req_seq(cobj["reasons"], f"{cpath}.reasons")
+            ca_cells.append(
+                {
+                    "cell_id": ccid,
+                    "stream_ids": tuple(
+                        _req_id(s, f"{cpath}.stream_ids[{si}]")
+                        for si, s in enumerate(sids_seq)
+                    ),
+                    "dispatch_count": _req_int(
+                        cobj["dispatch_count"],
+                        f"{cpath}.dispatch_count",
+                        minimum=0,
+                    ),
+                    "tool_dispatch_count": _req_int(
+                        cobj["tool_dispatch_count"],
+                        f"{cpath}.tool_dispatch_count",
+                        minimum=0,
+                    ),
+                    "confirmed_sent_count": _req_int(
+                        cobj["confirmed_sent_count"],
+                        f"{cpath}.confirmed_sent_count",
+                        minimum=0,
+                    ),
+                    "failed_count": _req_int(
+                        cobj["failed_count"],
+                        f"{cpath}.failed_count",
+                        minimum=0,
+                    ),
+                    "proved_unsent_count": _req_int(
+                        cobj["proved_unsent_count"],
+                        f"{cpath}.proved_unsent_count",
+                        minimum=0,
+                    ),
+                    "unknown_count": _req_int(
+                        cobj["unknown_count"],
+                        f"{cpath}.unknown_count",
+                        minimum=0,
+                    ),
+                    "zero_call": _req_bool(
+                        cobj["zero_call"], f"{cpath}.zero_call"
+                    ),
+                    "zero_tool_call": _req_bool(
+                        cobj["zero_tool_call"], f"{cpath}.zero_tool_call"
+                    ),
+                    "verified": _req_bool(
+                        cobj["verified"], f"{cpath}.verified"
+                    ),
+                    "reasons": tuple(
+                        _req_reason(r, f"{cpath}.reasons[{ri}]")
+                        for ri, r in enumerate(rsns_seq)
+                    ),
+                }
+            )
+        parsed["custodian_attestations"] = {
+            "schema_version": SCHEMA_VERSION,
+            "experiment_id": _req_id(
+                ca_obj["experiment_id"],
+                "witness.custodian_attestations.experiment_id",
+            ),
+            "batch_id": _req_id(
+                ca_obj["batch_id"],
+                "witness.custodian_attestations.batch_id",
+            ),
+            "observation_id": _req_id(
+                ca_obj["observation_id"],
+                "witness.custodian_attestations.observation_id",
+            ),
+            "executor_repo": _req_enum(
+                ca_obj["executor_repo"],
+                _ALLOWED_EXECUTORS,
+                "witness.custodian_attestations.executor_repo",
+            ),
+            "custodian_id": _req_id(
+                ca_obj["custodian_id"],
+                "witness.custodian_attestations.custodian_id",
+            ),
+            "custodian_kind": _req_reason(
+                ca_obj["custodian_kind"],
+                "witness.custodian_attestations.custodian_kind",
+            ),
+            "witness_ref": _req_id(
+                ca_obj["witness_ref"],
+                "witness.custodian_attestations.witness_ref",
+            ),
+            "cutoff_ts": _req_ts(
+                ca_obj["cutoff_ts"],
+                "witness.custodian_attestations.cutoff_ts",
+            ),
+            "witness_manifest_sha256": _req_sha256(
+                ca_obj["witness_manifest_sha256"],
+                "witness.custodian_attestations.witness_manifest_sha256",
+            ),
+            "streams_sha256": _req_sha256(
+                ca_obj["streams_sha256"],
+                "witness.custodian_attestations.streams_sha256",
+            ),
+            "sends_sha256": _req_sha256(
+                ca_obj["sends_sha256"],
+                "witness.custodian_attestations.sends_sha256",
+            ),
+            "zero_call_cells": ca_zc_set,
+            "cell_attestations": ca_cells,
+        }
 
     if obj.get("streams_file") is not None:
         sf = _req_closed(
@@ -878,12 +1109,17 @@ def _parse_witness(
 
     parsed["has_sends"] = "sends" in obj
     sends_out: list[dict[str, Any]] = []
+    send_opt_keys = (
+        _SEND_OPTIONAL_KEYS | _BOT_SEND_EXTRA_KEYS
+        if is_bot_custodian
+        else _SEND_OPTIONAL_KEYS
+    )
     if "sends" in obj:
         sends_seq = _req_seq(obj["sends"], "witness.sends")
         for idx, item in enumerate(sends_seq):
             spath = f"witness.sends[{idx}]"
             sobj = _req_closed(
-                item, _SEND_REQUIRED_KEYS, spath, optional=_SEND_OPTIONAL_KEYS
+                item, _SEND_REQUIRED_KEYS, spath, optional=send_opt_keys
             )
             if "schema_version" in sobj:
                 if (
@@ -899,6 +1135,10 @@ def _parse_witness(
                     sobj["counts_against_tool_budget"],
                     f"{spath}.counts_against_tool_budget",
                 )
+            elif is_bot_custodian:
+                raise AuditError(
+                    "missing_field", f"{spath}.counts_against_tool_budget"
+                ) from None
             else:
                 counts_tool = cat not in {"model", "relay_gateway"}
             if "executor_repo" in sobj:
@@ -909,6 +1149,57 @@ def _parse_witness(
                 )
             else:
                 s_exec = parsed["executor_repo"]
+            d_conf = _req_enum(
+                sobj["dispatch_confirmation"],
+                _ALLOWED_CONFIRMATIONS,
+                f"{spath}.dispatch_confirmation",
+            )
+            raw_seq = sobj.get("seq")
+            if (
+                is_bot_custodian
+                and raw_seq == 0
+                and not isinstance(raw_seq, bool)
+                and d_conf in ("proved_unsent", "reserved_unconfirmed")
+            ):
+                parsed_seq: int | None = None
+            else:
+                parsed_seq = _opt_int(raw_seq, f"{spath}.seq", minimum=1)
+            if is_bot_custodian and "permit_id" in sobj:
+                pid_val = _opt_id(sobj["permit_id"], f"{spath}.permit_id")
+                pre_res = pid_val is not None
+            else:
+                pre_res = _req_bool(
+                    sobj.get("pre_reserved", True), f"{spath}.pre_reserved"
+                )
+            if is_bot_custodian and "settlement_state" in sobj:
+                st_state = _req_enum(
+                    sobj["settlement_state"],
+                    _BOT_SETTLEMENT_STATES,
+                    f"{spath}.settlement_state",
+                )
+                settled_val: bool | None = st_state in (
+                    "settled_consumed",
+                    "settled_released",
+                )
+            else:
+                settled_val = _opt_bool(
+                    sobj.get("settled"), f"{spath}.settled"
+                )
+            owner_raw = (
+                sobj["holder_ref"]
+                if is_bot_custodian and "holder_ref" in sobj
+                else sobj.get("owner_id")
+            )
+            ts_raw = (
+                sobj["recorded_ts"]
+                if is_bot_custodian and "recorded_ts" in sobj
+                else sobj.get("ts")
+            )
+            egress_raw = (
+                sobj["metering_boundary"]
+                if is_bot_custodian and "metering_boundary" in sobj
+                else sobj.get("egress_boundary")
+            )
             sends_out.append(
                 {
                     "index": idx,
@@ -941,11 +1232,7 @@ def _parse_witness(
                     ),
                     "call_category": cat,
                     "counts_against_tool_budget": counts_tool,
-                    "dispatch_confirmation": _req_enum(
-                        sobj["dispatch_confirmation"],
-                        _ALLOWED_CONFIRMATIONS,
-                        f"{spath}.dispatch_confirmation",
-                    ),
+                    "dispatch_confirmation": d_conf,
                     "outcome": _req_enum(
                         sobj["outcome"], _ALLOWED_OUTCOMES, f"{spath}.outcome"
                     ),
@@ -961,25 +1248,17 @@ def _parse_witness(
                     "stream_id": _opt_id(
                         sobj.get("stream_id"), f"{spath}.stream_id"
                     ),
-                    "seq": _opt_int(
-                        sobj.get("seq"), f"{spath}.seq", minimum=1
-                    ),
+                    "seq": parsed_seq,
                     "observer_point": _opt_id(
                         sobj.get("observer_point"), f"{spath}.observer_point"
                     ),
-                    "owner_id": _opt_id(
-                        sobj.get("owner_id"), f"{spath}.owner_id"
-                    ),
-                    "ts": _opt_ts(sobj.get("ts"), f"{spath}.ts"),
+                    "owner_id": _opt_id(owner_raw, f"{spath}.owner_id"),
+                    "ts": _opt_ts(ts_raw, f"{spath}.ts"),
                     "egress_boundary": _opt_id(
-                        sobj.get("egress_boundary"), f"{spath}.egress_boundary"
+                        egress_raw, f"{spath}.egress_boundary"
                     ),
-                    "pre_reserved": _req_bool(
-                        sobj.get("pre_reserved", True), f"{spath}.pre_reserved"
-                    ),
-                    "settled": _opt_bool(
-                        sobj.get("settled"), f"{spath}.settled"
-                    ),
+                    "pre_reserved": pre_res,
+                    "settled": settled_val,
                 }
             )
     parsed["sends"] = sends_out
@@ -1387,10 +1666,150 @@ def _verify_witness_independence(
         k: v for k, v in wit_raw.items() if k != "witness_manifest_sha256"
     }
     canon_body = audit_common.canonical_json_bytes(wit_body)
-    body_digests = (
+    body_digests: list[str] = [
         audit_common.sha256_bytes(canon_body + b"\n"),
         audit_common.sha256_bytes(canon_body),
-    )
+    ]
+    if (
+        wit["executor_repo"] == "manuscript"
+        and wit["witness_kind"]
+        in ("manuscript_control_witness", "control_witness_custodian")
+        and wit["streams_file"] is not None
+        and wit["sends_file"] is not None
+        and wit["custodian_id"] is not None
+        and wit["observation_id"] is not None
+        and wit["cutoff_ts"] is not None
+    ):
+        ctrl_keys = (
+            "schema_version",
+            "witness_kind",
+            "custodian_id",
+            "experiment_id",
+            "batch_id",
+            "observation_id",
+            "executor_repo",
+            "witness_ref",
+            "cutoff_ts",
+            "observed_dispatches",
+            "stream_directory",
+            "zero_call_cells",
+            "streams_file",
+            "sends_file",
+        )
+        ctrl_body = {k: wit_raw[k] for k in ctrl_keys if k in wit_raw}
+        if "zero_call_cells" not in ctrl_body:
+            ctrl_body["zero_call_cells"] = []
+        canon_ctrl = audit_common.canonical_json_bytes(ctrl_body)
+        body_digests.extend(
+            (
+                audit_common.sha256_bytes(canon_ctrl + b"\n"),
+                audit_common.sha256_bytes(canon_ctrl),
+            )
+        )
+    if (
+        wit["executor_repo"] == "bot"
+        and wit["witness_kind"] == "bot_witness_custodian"
+    ):
+        c_att = wit["custodian_attestations"]
+        att_sha = wit["attestations_sha256"]
+        bot_req_ok = (
+            wit["streams_sha256"] is not None
+            and wit["sends_sha256"] is not None
+            and wit["has_sends"]
+            and wit["custodian_id"] is not None
+            and wit["observation_id"] is not None
+            and wit["cutoff_ts"] is not None
+            and att_sha is not None
+            and c_att is not None
+        )
+        if bot_req_ok:
+            raw_catt = wit_raw["custodian_attestations"]
+            canon_att = audit_common.canonical_json_bytes(raw_catt)
+            att_digs = {
+                audit_common.sha256_bytes(canon_att + b"\n"),
+                audit_common.sha256_bytes(canon_att),
+            }
+            att_ok = True
+            if att_sha not in att_digs:
+                att_ok = False
+                reasons.append(
+                    _make_reason(
+                        "witness_digest_mismatch",
+                        "witness.attestations_sha256",
+                        "witness",
+                        wref,
+                    )
+                )
+            for afld, exp_val in (
+                ("executor_repo", "bot"),
+                ("experiment_id", wit["experiment_id"]),
+                ("batch_id", wit["batch_id"]),
+                ("observation_id", wit["observation_id"]),
+                ("witness_ref", wref),
+                ("custodian_id", wit["custodian_id"]),
+                ("custodian_kind", wit["source_origin"]),
+                ("cutoff_ts", wit["cutoff_ts"]),
+                ("witness_manifest_sha256", manifest_witness_sha),
+                ("streams_sha256", wit["streams_sha256"]),
+                ("sends_sha256", wit["sends_sha256"]),
+            ):
+                if c_att[afld] != exp_val:
+                    att_ok = False
+                    reasons.append(
+                        _make_reason(
+                            "witness_digest_mismatch",
+                            f"witness.custodian_attestations.{afld}",
+                            "witness",
+                            wref,
+                        )
+                    )
+            verified_zero_all: set[str] = set()
+            verified_zero_tool: set[str] = set()
+            for ca_item in c_att["cell_attestations"]:
+                if ca_item["verified"] is not True or ca_item["reasons"]:
+                    reasons.append(
+                        _make_reason(
+                            "unclear_boundary",
+                            "witness.cell_attestations",
+                            "witness",
+                            wref,
+                        )
+                    )
+                else:
+                    if ca_item["zero_call"] is True:
+                        verified_zero_all.add(ca_item["cell_id"])
+                        verified_zero_tool.add(ca_item["cell_id"])
+                    elif ca_item["zero_tool_call"] is True:
+                        verified_zero_tool.add(ca_item["cell_id"])
+            if c_att["zero_call_cells"] != verified_zero_all:
+                att_ok = False
+                reasons.append(
+                    _make_reason(
+                        "witness_digest_mismatch",
+                        "witness.custodian_attestations.zero_call_cells",
+                        "witness",
+                        wref,
+                    )
+                )
+            if wit["zero_call_cells"] != verified_zero_tool:
+                att_ok = False
+                reasons.append(
+                    _make_reason(
+                        "witness_digest_mismatch",
+                        "witness.zero_call_cells",
+                        "witness",
+                        wref,
+                    )
+                )
+            if att_ok:
+                bot_core = {k: wit_raw[k] for k in _WITNESS_REQUIRED_KEYS}
+                canon_core = audit_common.canonical_json_bytes(bot_core)
+                body_digests.extend(
+                    (
+                        audit_common.sha256_bytes(canon_core + b"\n"),
+                        audit_common.sha256_bytes(canon_core),
+                    )
+                )
     if manifest_witness_sha not in body_digests:
         reasons.append(
             _make_reason(
@@ -1527,6 +1946,7 @@ def _reconcile_streams_and_dispatches(
     wit: dict[str, Any],
     witness_verified: bool,
     require_contiguous_witness_seqs: bool = False,
+    revision_note_deltas: Mapping[tuple[str, str, str], int] | None = None,
 ) -> dict[str, Any]:
     """Bidirectionally reconcile streams, watermarks, sends, & attempts."""
     cutoff_dt = _ts_dt(cutoff_ts)
@@ -1673,15 +2093,28 @@ def _reconcile_streams_and_dispatches(
             )
             status = "unregistered_in_witness"
         elif p_seq != w_seq:
-            _add_reason(
-                "stream_watermark_mismatch",
-                f"witness.stream_directory[{w_ent['index']}].last_seq",
-                "stream",
-                lbl,
-                cell_id=cid,
-                unverified_budget=True,
+            note_delta = (
+                0
+                if revision_note_deltas is None
+                else int(revision_note_deltas.get(skey, 0))
             )
-            status = "watermark_mismatch"
+            if (
+                p_seq is not None
+                and w_seq is not None
+                and p_seq > w_seq
+                and (p_seq - w_seq) <= note_delta
+            ):
+                status = "matched"
+            else:
+                _add_reason(
+                    "stream_watermark_mismatch",
+                    f"witness.stream_directory[{w_ent['index']}].last_seq",
+                    "stream",
+                    lbl,
+                    cell_id=cid,
+                    unverified_budget=True,
+                )
+                status = "watermark_mismatch"
         else:
             status = "matched"
         stream_ledger[lbl] = {
@@ -4379,6 +4812,35 @@ def audit_batch(
         (wm["cell_id"], wm["producer_id"], wm["stream_id"]): wm["last_seq"]
         for wm in m["stream_watermarks"]
     }
+    rev_note_deltas: dict[tuple[str, str, str], int] = {}
+    if batch_rev >= 2:
+        changed_set = set(m["changed_cell_ids"])
+        rev_ev_refs = set(m["revision_evidence_refs"])
+        rev_reason = m["revision_reason"]
+        evs_by_stream: dict[tuple[str, str, str], list[Mapping[str, Any]]] = {}
+        for ev in pack.events:
+            skey_e = (ev["cell_id"], ev["producer_id"], ev["stream_id"])
+            evs_by_stream.setdefault(skey_e, []).append(ev)
+        for skey_e, p_last in pack_streams.items():
+            if skey_e[0] not in changed_set:
+                continue
+            by_seq = {int(e["seq"]): e for e in evs_by_stream.get(skey_e, ())}
+            delta = 0
+            cur_s = int(p_last)
+            while cur_s > 0:
+                ev_cur = by_seq.get(cur_s)
+                if (
+                    ev_cur is None
+                    or ev_cur["event_type"] != "correction_note"
+                    or ev_cur["dispatch_id"] is not None
+                    or ev_cur["evidence_ref"] not in rev_ev_refs
+                    or ev_cur["reason_code"] != rev_reason
+                ):
+                    break
+                delta += 1
+                cur_s -= 1
+            if delta > 0:
+                rev_note_deltas[skey_e] = delta
     norm_attempts = [
         {
             "path": f"attempts[{idx}]",
@@ -4416,6 +4878,7 @@ def audit_batch(
         wit=wit,
         witness_verified=witness_verified,
         require_contiguous_witness_seqs=False,
+        revision_note_deltas=rev_note_deltas,
     )
 
     all_reasons: list[dict[str, Any]] = list(wit_reasons) + list(

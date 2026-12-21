@@ -1710,8 +1710,22 @@ def _verify_whole_pack(
             if crcode in _PACK_BLOCKING_REASONS:
                 _add(crcode, cfield, "cell", cid)
 
-    if reasons and not any(
-        r["code"] == "pack_reverification_failed" for r in reasons
+    all_cells_synthetic = bool(aud["dispositions"]) and all(
+        csnap["observation_mode"] == "synthetic"
+        and csnap["disposition"] == "synthetic_only"
+        and not csnap["admitted"]
+        and all(r["observation_mode"] == "synthetic" for r in csnap["runs"])
+        for csnap in aud["dispositions"].values()
+    )
+    pure_synth_only = (
+        all_cells_synthetic
+        and bool(reasons)
+        and all(r["code"] == "synthetic_observation" for r in reasons)
+    )
+    if (
+        reasons
+        and not pure_synth_only
+        and not any(r["code"] == "pack_reverification_failed" for r in reasons)
     ):
         _add("pack_reverification_failed", "audit")
     return reasons
@@ -2824,6 +2838,25 @@ def _select_revisions_internal(
 
         clean_reasons = c5_audit.dedup_reasons(reasons)
         prelim_usable = len(clean_reasons) == 0
+        t_disps = target["audit"]["dispositions"]
+        pure_synth_verified = (
+            bool(clean_reasons)
+            and not is_defective
+            and all(
+                r["code"] == "synthetic_observation" for r in clean_reasons
+            )
+            and bool(t_disps)
+            and all(
+                cs["observation_mode"] == "synthetic"
+                and cs["disposition"] == "synthetic_only"
+                and not cs["admitted"]
+                and all(
+                    r["observation_mode"] == "synthetic" for r in cs["runs"]
+                )
+                for cs in t_disps.values()
+            )
+        )
+        emit_delivery = prelim_usable or pure_synth_verified
         prelim[pk] = {
             "experiment_id": exp_id,
             "plan_digest": plan_digest,
@@ -2831,7 +2864,7 @@ def _select_revisions_internal(
             "batch_id": bid,
             "observation_id": obs_id,
             "requested_revision": req_rev,
-            "selected_revision": req_rev if prelim_usable else None,
+            "selected_revision": req_rev if emit_delivery else None,
             "manifest_sha256": target["manifest_sha256"],
             "manifest_raw_sha256": target["manifest_sha256"],
             "prior_manifest_sha256": target["prior_manifest_sha256"],
@@ -2842,7 +2875,7 @@ def _select_revisions_internal(
             "selected": prelim_usable,
             "auto_selected": False,
             "explicitly_selected": True,
-            "isolated": not prelim_usable,
+            "isolated": not emit_delivery,
             "common_cause_isolated": False,
             "known_defective": is_defective,
             "new_conclusion_allowed": new_ok and prelim_usable,
@@ -2855,7 +2888,7 @@ def _select_revisions_internal(
             "conflict_branches": dedup_branches,
             "delivery_audit_digest": target["audit"]["audit_content_digest"],
             "delivery": (
-                target["audit"]["delivery_payload"] if prelim_usable else None
+                target["audit"]["delivery_payload"] if emit_delivery else None
             ),
             "reasons": clean_reasons,
             "allow_historical_lock": allow_hist,

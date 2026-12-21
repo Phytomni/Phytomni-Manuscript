@@ -5522,7 +5522,33 @@ def run_pipeline(
     selected_deliv_by_part: dict[tuple[str, str], Mapping[str, Any]] = {}
     selected_deliv_by_wref: dict[str, Mapping[str, Any]] = {}
     for sr in selected_revs:
-        if not sr["usable"] or not sr["selected"]:
+        sr_codes = {str(r["code"]) for r in sr["reasons"]}
+        sr_deliv = sr["delivery"]
+        sr_disps = (
+            sr_deliv.get("dispositions")
+            if isinstance(sr_deliv, Mapping)
+            else None
+        )
+        sr_pure_synth = (
+            sr["explicitly_selected"] is True
+            and not sr["usable"]
+            and not sr["selected"]
+            and not sr["isolated"]
+            and not sr["common_cause_isolated"]
+            and not sr["known_defective"]
+            and not sr["new_conclusion_allowed"]
+            and sr_codes == {"synthetic_observation"}
+            and isinstance(sr_deliv, Mapping)
+            and isinstance(sr_disps, Mapping)
+            and bool(sr_disps)
+            and all(
+                isinstance(cs, Mapping)
+                and cs.get("observation_mode") == "synthetic"
+                and cs.get("admitted") is False
+                for cs in sr_disps.values()
+            )
+        )
+        if not (sr["usable"] and sr["selected"]) and not sr_pure_synth:
             continue
         ex = str(sr["executor_repo"])
         bid = str(sr["batch_id"])

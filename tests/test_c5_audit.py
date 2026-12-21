@@ -297,6 +297,7 @@ def _seal_bot_pack(
     observation_id: str = "obs-01",
     cutoff_ts: str = "2026-12-20T10:05:00.000Z",
     exported_ts: str = "2026-12-20T10:06:00.000Z",
+    manifest_overrides: dict[str, Any] | None = None,
 ) -> c5_reader.Pack:
     """Sort tables, compute run digests & file hashes, return valid Pack."""
     scenarios = sorted(scenarios, key=c5_digests.scenario_sort_key)
@@ -379,6 +380,8 @@ def _seal_bot_pack(
         "assigned_cell_count": len(cell_ids),
         "files": file_entries,
     }
+    if manifest_overrides:
+        manifest.update(manifest_overrides)
     manifest_bytes = audit_common.canonical_json_bytes(manifest) + b"\n"
     pack = c5_reader.Pack(
         manifest=c5_reader._freeze(manifest),
@@ -4368,3 +4371,427 @@ def test_major2_minor3_control_multiturn_revision_and_audit_digest() -> None:
     a2 = c5_audit.audit_batch(p_d2, w_d2, (_make_attestation(),))
     assert a1.admitted is True and a2.admitted is True
     assert a1.audit_digest != a2.audit_digest
+
+
+def test_blocker1_bot_witness_cryptographic_binding_and_ctrl_scope() -> None:
+    """BLOCKER-1: bot_witness_custodian binds sends & attestations strictly."""
+    ev_list = [
+        _make_event(
+            seq=1,
+            event_id="evt-01",
+            subject_id="disp-model-1",
+            role_key="generator",
+            dispatch_id="disp-model-1",
+        ),
+        _make_event(
+            seq=2,
+            event_id="evt-02",
+            subject_id="disp-tool-1",
+            role_key="tool_runner",
+            dispatch_id="disp-tool-1",
+            causal_refs=["evt-01"],
+        ),
+    ]
+    base_pack = _build_single_cell_scenario(
+        observation_mode="synthetic",
+        events=ev_list,
+        stream_watermarks=[
+            {
+                "cell_id": "cell-01",
+                "producer_id": "bot-worker-1",
+                "stream_id": "stream-01",
+                "last_seq": 2,
+            }
+        ],
+    )
+    wm0 = base_pack.manifest["stream_watermarks"][0]
+    sends_raw = [
+        {
+            "schema_version": 1,
+            "experiment_id": base_pack.manifest["experiment_id"],
+            "executor_repo": "bot",
+            "batch_id": base_pack.manifest["batch_id"],
+            "cell_id": att["cell_id"],
+            "turn_id": att["turn_id"],
+            "turn_seq": att["turn_seq"],
+            "run_id": att["run_id"],
+            "producer_id": wm0["producer_id"],
+            "stream_id": wm0["stream_id"],
+            "seq": idx + 1,
+            "call_id": att["call_id"],
+            "attempt_no": att["attempt_no"],
+            "dispatch_id": att["dispatch_id"],
+            "permit_id": f"perm-{att['dispatch_id']}",
+            "generation": 1,
+            "halt_version": 0,
+            "holder_ref": "holder-01",
+            "process_identity": "bot-matrix-synthetic",
+            "metering_boundary": "synthetic_transport",
+            "call_category": att["call_category"],
+            "counts_against_tool_budget": att["counts_against_tool_budget"],
+            "request_digest": att["request_digest"],
+            "recorded_ts": att["started_ts"],
+            "dispatch_confirmation": att["dispatch_confirmation"],
+            "outcome": att["outcome"],
+            "settlement_state": "settled_consumed",
+            "settled_ts": att["finished_ts"],
+        }
+        for idx, att in enumerate(base_pack.attempts)
+    ]
+    att0 = base_pack.attempts[0]
+    raw_send = sends_raw[0]
+    sends_bytes = c5_digests.canonical_jsonl_bytes(sends_raw)
+    sends_sha = audit_common.sha256_bytes(sends_bytes)
+    streams_list = [
+        {
+            "cell_id": wm0["cell_id"],
+            "last_seq": wm0["last_seq"],
+            "producer_id": wm0["producer_id"],
+            "stream_id": wm0["stream_id"],
+        }
+    ]
+    streams_bytes = audit_common.canonical_json_bytes(streams_list) + b"\n"
+    streams_sha = audit_common.sha256_bytes(streams_bytes)
+    obs_disps = sorted(str(a["dispatch_id"]) for a in base_pack.attempts)
+    w_core = {
+        "schema_version": 1,
+        "experiment_id": base_pack.manifest["experiment_id"],
+        "batch_id": base_pack.manifest["batch_id"],
+        "witness_ref": base_pack.manifest["witness_ref"],
+        "stream_directory": streams_list,
+        "observed_dispatches": obs_disps,
+    }
+    w_sha = audit_common.sha256_bytes(
+        audit_common.canonical_json_bytes(w_core) + b"\n"
+    )
+    pack = _seal_bot_pack(
+        scenarios=[c5_audit._thaw(x, "s") for x in base_pack.scenarios],
+        turns=[c5_audit._thaw(x, "t") for x in base_pack.turns],
+        runs=[c5_audit._thaw(x, "r") for x in base_pack.runs],
+        stages=[c5_audit._thaw(x, "st") for x in base_pack.stages],
+        work_units=[c5_audit._thaw(x, "wu") for x in base_pack.work_units],
+        attempts=[c5_audit._thaw(x, "a") for x in base_pack.attempts],
+        events=[c5_audit._thaw(x, "e") for x in base_pack.events],
+        stream_watermarks=[
+            c5_audit._thaw(x, "w")
+            for x in base_pack.manifest["stream_watermarks"]
+        ],
+        witness_manifest_sha256=w_sha,
+    )
+    tool_cnt = sum(
+        1 for a in base_pack.attempts if a["counts_against_tool_budget"]
+    )
+    cell_atts = [
+        {
+            "cell_id": att0["cell_id"],
+            "stream_ids": [wm0["stream_id"]],
+            "dispatch_count": len(sends_raw),
+            "tool_dispatch_count": tool_cnt,
+            "confirmed_sent_count": len(sends_raw),
+            "failed_count": 0,
+            "proved_unsent_count": 0,
+            "unknown_count": 0,
+            "zero_call": False,
+            "zero_tool_call": tool_cnt == 0,
+            "verified": True,
+            "reasons": [],
+        }
+    ]
+    att_doc = {
+        "schema_version": 1,
+        "experiment_id": pack.manifest["experiment_id"],
+        "batch_id": pack.manifest["batch_id"],
+        "observation_id": pack.manifest["observation_id"],
+        "executor_repo": "bot",
+        "custodian_id": "witness-custodian-1",
+        "custodian_kind": "independent_witness_custodian",
+        "witness_ref": pack.manifest["witness_ref"],
+        "cutoff_ts": pack.manifest["cutoff_ts"],
+        "witness_manifest_sha256": w_sha,
+        "streams_sha256": streams_sha,
+        "sends_sha256": sends_sha,
+        "metering_boundaries": ["synthetic_transport"],
+        "tool_categories": ["tool"],
+        "zero_call_close_conditions": ["boundary_closed"],
+        "initial_streams": [],
+        "stream_details": [],
+        "zero_call_cells": [],
+        "cell_attestations": cell_atts,
+    }
+    att_sha = audit_common.sha256_bytes(
+        audit_common.canonical_json_bytes(att_doc) + b"\n"
+    )
+    good_wit = {
+        **w_core,
+        "witness_kind": "bot_witness_custodian",
+        "executor_repo": "bot",
+        "observation_id": pack.manifest["observation_id"],
+        "custodian_id": "witness-custodian-1",
+        "source_origin": "independent_witness_custodian",
+        "cutoff_ts": pack.manifest["cutoff_ts"],
+        "boundary_clear": True,
+        "boundary_status": "closed",
+        "witness_manifest_sha256": w_sha,
+        "streams_sha256": streams_sha,
+        "sends_sha256": sends_sha,
+        "attestations_sha256": att_sha,
+        "custodian_attestations": att_doc,
+        "zero_call_cells": [],
+        "sends": sends_raw,
+    }
+    aud_ok = c5_audit.audit_batch(pack, good_wit, ())
+    assert aud_ok.witness_verified is True
+    assert aud_ok.budget == "verified"
+
+    # (1) Omitting sends_sha256 MUST fail closed
+    no_sends_sha = {k: v for k, v in good_wit.items() if k != "sends_sha256"}
+    aud_no_s = c5_audit.audit_batch(pack, no_sends_sha, ())
+    assert aud_no_s.witness_verified is False
+    assert aud_no_s.budget == "unverified"
+
+    # (2) Tampering sends row MUST fail sends_sha256 check
+    bad_send = dict(raw_send, outcome="failed")
+    aud_ts = c5_audit.audit_batch(
+        pack, {**good_wit, "sends": [bad_send, *sends_raw[1:]]}, ()
+    )
+    assert aud_ts.witness_verified is False
+    assert any(r["code"] == "witness_digest_mismatch" for r in aud_ts.reasons)
+
+    # (3) Tampering cutoff_ts / observation_id / zero_call_cells MUST fail
+    aud_cut = c5_audit.audit_batch(
+        pack, {**good_wit, "cutoff_ts": "2026-12-19T12:00:00.000Z"}, ()
+    )
+    assert aud_cut.witness_verified is False
+    aud_obs = c5_audit.audit_batch(
+        pack, {**good_wit, "observation_id": "obs-evil"}, ()
+    )
+    assert aud_obs.witness_verified is False
+    aud_zc = c5_audit.audit_batch(
+        pack, {**good_wit, "zero_call_cells": [att0["cell_id"]]}, ()
+    )
+    assert aud_zc.witness_verified is False or aud_zc.isolated is True
+
+    # (4) cell_attestations[].verified == False MUST clear boundary -> False
+    bad_att = {
+        **att_doc,
+        "cell_attestations": [
+            {**cell_atts[0], "verified": False, "reasons": ["observer_fault"]}
+        ],
+    }
+    bad_att_sha = audit_common.sha256_bytes(
+        audit_common.canonical_json_bytes(bad_att) + b"\n"
+    )
+    aud_ca = c5_audit.audit_batch(
+        pack,
+        {
+            **good_wit,
+            "custodian_attestations": bad_att,
+            "attestations_sha256": bad_att_sha,
+        },
+        (),
+    )
+    assert aud_ca.witness_verified is False
+    assert any(r["code"] == "unclear_boundary" for r in aud_ca.reasons)
+
+    # (5) ctrl_body branch MUST NOT accept executor_repo == "bot"
+    ctrl_spoof_body = {
+        "schema_version": 1,
+        "witness_kind": "custom_bot_kind",
+        "custodian_id": "witness-custodian-1",
+        "experiment_id": pack.manifest["experiment_id"],
+        "batch_id": pack.manifest["batch_id"],
+        "observation_id": pack.manifest["observation_id"],
+        "executor_repo": "bot",
+        "witness_ref": pack.manifest["witness_ref"],
+        "cutoff_ts": pack.manifest["cutoff_ts"],
+        "observed_dispatches": [att0["dispatch_id"]],
+        "stream_directory": streams_list,
+        "zero_call_cells": [],
+        "streams_file": {
+            "filename": "streams.json",
+            "byte_length": len(streams_bytes),
+            "sha256": streams_sha,
+        },
+        "sends_file": {
+            "filename": "sends.jsonl",
+            "row_count": 1,
+            "byte_length": len(sends_bytes),
+            "sha256": sends_sha,
+        },
+    }
+    ctrl_sha = audit_common.sha256_bytes(
+        audit_common.canonical_json_bytes(ctrl_spoof_body) + b"\n"
+    )
+    pack_ctrl = _seal_bot_pack(
+        scenarios=[c5_audit._thaw(x, "s") for x in base_pack.scenarios],
+        turns=[c5_audit._thaw(x, "t") for x in base_pack.turns],
+        runs=[c5_audit._thaw(x, "r") for x in base_pack.runs],
+        stages=[c5_audit._thaw(x, "st") for x in base_pack.stages],
+        work_units=[c5_audit._thaw(x, "wu") for x in base_pack.work_units],
+        attempts=[c5_audit._thaw(x, "a") for x in base_pack.attempts],
+        events=[c5_audit._thaw(x, "e") for x in base_pack.events],
+        stream_watermarks=[
+            c5_audit._thaw(x, "w")
+            for x in base_pack.manifest["stream_watermarks"]
+        ],
+        witness_manifest_sha256=ctrl_sha,
+    )
+    aud_spoof = c5_audit.audit_batch(
+        pack_ctrl,
+        {
+            **ctrl_spoof_body,
+            "source_origin": "independent_witness_custodian",
+            "boundary_clear": True,
+            "boundary_status": "closed",
+            "witness_manifest_sha256": ctrl_sha,
+            "sends": [
+                {
+                    "dispatch_id": att0["dispatch_id"],
+                    "cell_id": att0["cell_id"],
+                    "call_id": att0["call_id"],
+                    "attempt_no": att0["attempt_no"],
+                    "call_category": att0["call_category"],
+                    "dispatch_confirmation": att0["dispatch_confirmation"],
+                    "outcome": att0["outcome"],
+                }
+            ],
+        },
+        (),
+    )
+    assert aud_spoof.witness_verified is False
+    assert any(
+        r["code"] == "witness_digest_mismatch" for r in aud_spoof.reasons
+    )
+
+
+def test_major3_rev_note_watermark_tightening() -> None:
+    """MAJOR-3: rev2 watermark delta requires exact correction_note match."""
+    base_pack = _build_single_cell_scenario(observation_mode="observed")
+    base_wit = _witness_from_pack(base_pack)
+    p1, w1 = _bind_real_witness(base_pack, base_wit)
+    wm0 = c5_audit._thaw(p1.manifest["stream_watermarks"][0], "wm")
+    base_evs = [c5_audit._thaw(e, "e") for e in p1.events]
+    next_seq = int(wm0["last_seq"]) + 1
+    parent_eid = base_evs[-1]["event_id"]
+
+    def _make_note_pack(
+        *,
+        batch_rev: int = 2,
+        event_type: str = "correction_note",
+        dispatch_id: str | None = None,
+        changed_cells: list[str] | None = None,
+        evidence_ref: str | None = "ev-rev2-01",
+        reason_code: str | None = "pre_cutoff_export_omission",
+    ) -> c5_reader.Pack:
+        note = {
+            **base_evs[-1],
+            "seq": next_seq,
+            "event_id": "ev-correction-note-01",
+            "event_type": event_type,
+            "event_ts": "2026-12-20T10:04:00.000Z",
+            "recorded_ts": "2026-12-20T10:06:30.000Z",
+            "subject_kind": "run",
+            "subject_id": p1.runs[0]["run_id"],
+            "dispatch_id": dispatch_id,
+            "reason_code": reason_code,
+            "evidence_ref": evidence_ref,
+            "causal_refs": [parent_eid],
+        }
+        return _seal_bot_pack(
+            scenarios=[c5_audit._thaw(x, "s") for x in p1.scenarios],
+            turns=[c5_audit._thaw(x, "t") for x in p1.turns],
+            runs=[c5_audit._thaw(x, "r") for x in p1.runs],
+            stages=[c5_audit._thaw(x, "st") for x in p1.stages],
+            work_units=[c5_audit._thaw(x, "wu") for x in p1.work_units],
+            attempts=[c5_audit._thaw(x, "a") for x in p1.attempts],
+            events=[*base_evs, note],
+            stream_watermarks=[{**wm0, "last_seq": next_seq}],
+            witness_manifest_sha256=w1["witness_manifest_sha256"],
+            manifest_overrides={
+                "batch_revision": batch_rev,
+                "prior_manifest_sha256": (
+                    p1.raw_manifest_sha256 if batch_rev >= 2 else None
+                ),
+                "revision_reason": (
+                    "pre_cutoff_export_omission" if batch_rev >= 2 else None
+                ),
+                "revision_evidence_refs": (
+                    ["ev-rev2-01"] if batch_rev >= 2 else []
+                ),
+                "changed_cell_ids": (
+                    [wm0["cell_id"]]
+                    if changed_cells is None and batch_rev >= 2
+                    else (changed_cells or [])
+                ),
+            },
+        )
+
+    # Positive: valid rev2 correction_note passes watermark reconciliation
+    aud_pos = c5_audit.audit_batch(
+        _make_note_pack(), w1, (_make_attestation(),)
+    )
+    assert aud_pos.budget == "verified"
+    assert not any(
+        r["code"] == "stream_watermark_mismatch" for r in aud_pos.reasons
+    )
+
+    # Negatives: ALL must fail with stream_watermark_mismatch
+    neg_cases = [
+        _make_note_pack(batch_rev=1),
+        _make_note_pack(event_type="paused"),
+        _make_note_pack(dispatch_id=p1.attempts[0]["dispatch_id"]),
+        _make_note_pack(evidence_ref="ev-wrong-99"),
+        _make_note_pack(reason_code="wrong_reason_code"),
+    ]
+    for bad_p in neg_cases:
+        aud_bad = c5_audit.audit_batch(bad_p, w1, (_make_attestation(),))
+        assert aud_bad.budget == "unverified"
+        assert any(
+            r["code"] == "stream_watermark_mismatch" for r in aud_bad.reasons
+        )
+
+    # Also test correction_note on cell NOT in changed_cell_ids (2-cell pack)
+    sc2 = {
+        **c5_audit._thaw(p1.scenarios[0], "s0"),
+        "cell_id": "cell-02",
+        "replicate_id": "r2",
+    }
+    p2_unlisted = _seal_bot_pack(
+        scenarios=[c5_audit._thaw(x, "s") for x in p1.scenarios] + [sc2],
+        turns=[c5_audit._thaw(x, "t") for x in p1.turns],
+        runs=[c5_audit._thaw(x, "r") for x in p1.runs],
+        stages=[c5_audit._thaw(x, "st") for x in p1.stages],
+        work_units=[c5_audit._thaw(x, "wu") for x in p1.work_units],
+        attempts=[c5_audit._thaw(x, "a") for x in p1.attempts],
+        events=[
+            *base_evs,
+            {
+                **base_evs[-1],
+                "seq": next_seq,
+                "event_id": "ev-correction-note-01",
+                "event_type": "correction_note",
+                "event_ts": "2026-12-20T10:04:00.000Z",
+                "recorded_ts": "2026-12-20T10:06:30.000Z",
+                "subject_kind": "run",
+                "subject_id": p1.runs[0]["run_id"],
+                "dispatch_id": None,
+                "reason_code": "pre_cutoff_export_omission",
+                "evidence_ref": "ev-rev2-01",
+                "causal_refs": [parent_eid],
+            },
+        ],
+        stream_watermarks=[{**wm0, "last_seq": next_seq}],
+        witness_manifest_sha256=w1["witness_manifest_sha256"],
+        manifest_overrides={
+            "batch_revision": 2,
+            "prior_manifest_sha256": p1.raw_manifest_sha256,
+            "revision_reason": "pre_cutoff_export_omission",
+            "revision_evidence_refs": ["ev-rev2-01"],
+            "changed_cell_ids": ["cell-02"],
+        },
+    )
+    aud_unl = c5_audit.audit_batch(p2_unlisted, w1, (_make_attestation(),))
+    assert aud_unl.budget == "unverified"
+    assert any(
+        r["code"] == "stream_watermark_mismatch" for r in aud_unl.reasons
+    )

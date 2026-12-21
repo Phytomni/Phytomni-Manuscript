@@ -2302,3 +2302,1318 @@ def test_python_s_import_and_zero_bot_imports() -> None:
     stdlib_names = getattr(sys, "stdlib_module_names", frozenset())
     unexpected = imported - set(stdlib_names) - allowed_non_stdlib
     assert not unexpected
+
+
+# ---------------------------------------------------------------------------
+# 5. Task 28 Full Cross-Repo Bridge (prepare-full / register / check / mutate)
+# ---------------------------------------------------------------------------
+
+
+def _simulate_official_bot_delivery(
+    job_dir: Path,
+    witness_dir: Path,
+    *,
+    producer_commit: str,
+    cutoff_ts: str = "2026-12-19T10:05:00.000Z",
+    exported_ts: str = "2026-12-19T10:06:00.000Z",
+) -> dict[str, bytes]:
+    """Emit a Bot-schema 8-file delivery/ + registration.json + witness dir."""
+    projection = audit_common.load_strict_json_bytes(
+        (job_dir / "projection.json").read_bytes()
+    )
+    binding = audit_common.load_strict_json_bytes(
+        (job_dir / "binding.json").read_bytes()
+    )
+    assert isinstance(projection, dict) and isinstance(binding, dict)
+    src = _source_meta()
+
+    arms_by_id = {str(a["arm_id"]): a for a in projection["arms"]}
+    scs_by_id = {str(s["scenario_id"]): s for s in projection["scenarios"]}
+    exp_id = str(projection["experiment_id"])
+    batch_id = str(projection["batch_id"])
+    obs_id = str(binding["observation_id"])
+    producer_id = "bot-c5-matrix"
+
+    tables: dict[str, list[dict[str, Any]]] = {
+        "scenarios": [],
+        "turns": [],
+        "runs": [],
+        "stages": [],
+        "work_units": [],
+        "attempts": [],
+        "events": [],
+    }
+    watermarks: list[dict[str, Any]] = []
+    send_rows: list[dict[str, Any]] = []
+    cell_atts: list[dict[str, Any]] = []
+    stream_details: list[dict[str, Any]] = []
+
+    agent_by_wf = {
+        "chat-direct-v1": ("ChatAgent", False, "off"),
+        "knowledge-hybrid-v1": ("KnowledgeAgent", True, "on"),
+        "knowledge-auto-v1": ("KnowledgeAgent", True, "auto"),
+        "data-nl2sql-v1": ("DataAgent", False, "off"),
+        "review-deep-v1": ("ReviewAgent", True, "auto"),
+    }
+    model_by_prof = {
+        "model-profile-a": "phyto-model-a",
+        "model-profile-b": "phyto-model-b",
+    }
+
+    for idx, cell in enumerate(projection["assigned_cells"]):
+        cid = str(cell["cell_id"])
+        arm = arms_by_id[str(cell["arm_id"])]
+        sc = scs_by_id[str(cell["scenario_id"])]
+        wf_name = str(arm["workflow_profile"])
+        agent_name, use_ret, ext_pol = agent_by_wf[wf_name]
+        bound_model = model_by_prof[str(arm["model_profile"])]
+        t0 = f"2026-12-19T10:00:{idx * 2:02d}.000Z"
+        t1 = f"2026-12-19T10:00:{idx * 2 + 1:02d}.000Z"
+
+        turn_id = f"turn-{cid}-1"
+        run_id = f"run-{cid}-1"
+        stage_id = f"stage-{cid}-1"
+        unit_id = f"unit-{cid}-1"
+        call_id = f"call-{cid}-1"
+        disp_id = f"disp-{cid}-1"
+        stream_id = f"stream-{cid}"
+
+        hist_dig = c5_digests.context_digest([])
+        in_dig = c5_digests.input_digest(
+            {
+                "context_digest": hist_dig,
+                "evidence_snapshot": None,
+                "materials": list(sc["material_refs"]),
+                "question": f"Synthetic query {sc['question_id']}",
+            }
+        )
+        out_dig = audit_common.canonical_json_digest(
+            {
+                "cell_id": cid,
+                "input_digest": in_dig,
+                "bound_model": bound_model,
+                "workflow_profile": wf_name,
+            }
+        )
+        tpl_sha = audit_common.canonical_json_digest(
+            {"workflow_profile": wf_name, "prompt_path": "system/ai4ps"}
+        )
+        prompt_tpls = [{"template_id": f"tpl-{wf_name}", "sha256": tpl_sha}]
+        usage = {
+            "tool_attempts_charged": 0,
+            "tool_attempts_pending": 0,
+            "model_calls": 1,
+            "prompt_tokens": 24,
+            "completion_tokens": 12,
+            "cost_usd": 0.002,
+            "duration_ms": 40,
+            "has_unknown_usage": False,
+        }
+        int_rr = (
+            {
+                "applicable": True,
+                "policy": "on",
+                "raw_status": "applied",
+                "effective": "enabled",
+                "degraded_reason": None,
+            }
+            if use_ret
+            else {
+                "applicable": False,
+                "policy": None,
+                "raw_status": None,
+                "effective": None,
+                "degraded_reason": None,
+            }
+        )
+        ext_rr = (
+            {
+                "applicable": True,
+                "policy": ext_pol,
+                "raw_status": "applied",
+                "effective": "enabled",
+                "degraded_reason": None,
+            }
+            if use_ret
+            else {
+                "applicable": False,
+                "policy": None,
+                "raw_status": None,
+                "effective": None,
+                "degraded_reason": None,
+            }
+        )
+        gen_params = {
+            "temperature": None,
+            "top_p": None,
+            "frequency_penalty": None,
+            "presence_penalty": None,
+            "n": 1,
+            "max_tokens": 256,
+            "reasoning_effort": None,
+            "response_format_type": "text",
+            "missing_evidence_reasons": [],
+        }
+
+        stage_rec = {
+            "schema_version": 1,
+            "experiment_id": exp_id,
+            "cell_id": cid,
+            "turn_id": turn_id,
+            "turn_seq": 1,
+            "run_id": run_id,
+            "business_attempt_no": 1,
+            "stage_id": stage_id,
+            "stage_order": 0,
+            "stage_entry_seq": 1,
+            "stage_key": (
+                "retrieve_and_generate" if use_ret else "chat_generate"
+            ),
+            "upstream_input_source": "initial_turn",
+            "upstream_section_digest": c5_digests.stage_section_digest(
+                "initial_turn", [in_dig]
+            ),
+            "stage_input_digest": in_dig,
+            "stage_output_digest": out_dig,
+            "evidence_digest": None,
+            "evidence_access_digest": None,
+            "prompt_templates": prompt_tpls,
+            "prompt_digest": c5_digests.prompt_templates_digest(prompt_tpls),
+            "tool_permissions": ["css_search"] if use_ret else [],
+            "network_access": "none",
+            "network_allowlist_digest": None,
+            "retry_policy": {"max_attempts": 1, "backoff": "none"},
+            "cache_policy": "isolated-v1",
+            "dedup_policy": "isolated-v1",
+            "cache_identity": f"cache-{cid}",
+            "dedup_identity": f"dedup-{cid}",
+            "retrieval_policy": "hybrid" if use_ret else None,
+            "internal_rerank_policy": "on" if use_ret else None,
+            "external_rerank_policy": ext_pol if use_ret else None,
+            "non_target_service_config_digest": None,
+            "expected_unit_ids": [unit_id],
+            "expected_units_ref": None,
+            "stage_status": "succeeded",
+            "aggregation_status": "complete",
+            "missing_evidence_reasons": [],
+        }
+        unit_rec = {
+            "schema_version": 1,
+            "experiment_id": exp_id,
+            "cell_id": cid,
+            "turn_id": turn_id,
+            "turn_seq": 1,
+            "run_id": run_id,
+            "business_attempt_no": 1,
+            "stage_id": stage_id,
+            "stage_order": 0,
+            "stage_entry_seq": 1,
+            "work_unit_id": unit_id,
+            "unit_index": 0,
+            "unit_status": "succeeded",
+            "selected_output_status": "unit_output",
+            "substitution_source_unit_id": None,
+            "substitution_reason": None,
+            "material_digest": out_dig,
+            "material_ref": f"mat-{unit_id}",
+            "checkpoint_ref": f"ckpt-{unit_id}",
+            "missing_evidence_reasons": [],
+        }
+        req_dig = audit_common.canonical_json_digest(
+            {
+                "input_digest": in_dig,
+                "bound_model": bound_model,
+                "seed_sent": cell["seed_requested"],
+            }
+        )
+        attempt_rec = {
+            "schema_version": 1,
+            "experiment_id": exp_id,
+            "cell_id": cid,
+            "turn_id": turn_id,
+            "turn_seq": 1,
+            "run_id": run_id,
+            "business_attempt_no": 1,
+            "stage_id": stage_id,
+            "stage_order": 0,
+            "stage_entry_seq": 1,
+            "work_unit_id": unit_id,
+            "unit_index": 0,
+            "role_key": "generator",
+            "call_id": call_id,
+            "attempt_no": 1,
+            "dispatch_id": disp_id,
+            "parent_call_id": None,
+            "call_category": "model",
+            "counts_against_tool_budget": False,
+            "dispatch_confirmation": "confirmed_sent",
+            "request_digest": req_dig,
+            "response_digest": out_dig,
+            "requested_model": bound_model,
+            "bound_model": bound_model,
+            "reported_model": bound_model,
+            "deployment_verified_version": None,
+            "deployment_evidence_digest": None,
+            "model_fallback_reason": None,
+            "seed_sent": cell["seed_requested"],
+            "seed_verification": "unverified",
+            "retrieval_mode": "hybrid" if use_ret else "none",
+            "retrieval_scope_digest": None,
+            "internal_rerank": int_rr,
+            "external_rerank": ext_rr,
+            "service_version": None,
+            "data_snapshot_version": None,
+            "generation_params": gen_params,
+            "policy_deviation_codes": [],
+            "usage": dict(usage),
+            "started_ts": t0,
+            "finished_ts": t1,
+            "outcome": "succeeded",
+            "error_code": None,
+            "missing_evidence_reasons": ["deployment_manifest_unavailable"],
+        }
+        event_rec = {
+            "schema_version": 1,
+            "experiment_id": exp_id,
+            "cell_id": cid,
+            "subject_kind": "attempt",
+            "subject_id": disp_id,
+            "run_id": run_id,
+            "role_key": "generator",
+            "producer_id": producer_id,
+            "stream_id": stream_id,
+            "seq": 1,
+            "event_id": f"evt-{cid}-1",
+            "event_ts": t0,
+            "recorded_ts": t1,
+            "causal_refs": [],
+            "event_type": "dispatch_confirmed",
+            "reason_code": None,
+            "dispatch_id": disp_id,
+            "supplement_seq": None,
+            "updated_input_digest": None,
+            "cache_source_scope": None,
+            "count_delta": None,
+            "evidence_ref": None,
+        }
+        run_rec: dict[str, Any] = {
+            "schema_version": 1,
+            "experiment_id": exp_id,
+            "cell_id": cid,
+            "turn_id": turn_id,
+            "turn_seq": 1,
+            "run_id": run_id,
+            "run_role": "primary",
+            "business_attempt_no": 1,
+            "prior_run_id": None,
+            "bot_run_id": f"bot-{run_id}",
+            "origin": "standalone",
+            "submission_id": None,
+            "requested_config": arm["requested_config"],
+            "workflow_profile": wf_name,
+            "workflow_version": f"wf-{wf_name}",
+            "evidence_mode": arm["evidence_mode"],
+            "budget_policy": dict(sc["budget_policy"]),
+            "randomness_protocol": arm["randomness_protocol"],
+            "seed_requested": cell["seed_requested"],
+            "observation_mode": "synthetic",
+            "progress_state": "terminal",
+            "run_status": "succeeded",
+            "output_ref": f"out-{run_id}",
+            "output_revision": 1,
+            "output_digest": out_dig,
+            "usage": dict(usage),
+            "missing_evidence_reasons": ["deployment_manifest_unavailable"],
+            "non_attributable_reasons": ["deployment_manifest_unavailable"],
+            "input_digest": in_dig,
+        }
+        children = (stage_rec, unit_rec, attempt_rec, event_rec)
+        run_rec["effective_config_digest"] = (
+            c5_digests.effective_config_digest(run_rec, children)
+        )
+        run_rec["run_receipt_digest"] = c5_digests.run_receipt_digest(
+            run_rec, children
+        )
+        turn_rec = {
+            "schema_version": 1,
+            "experiment_id": exp_id,
+            "cell_id": cid,
+            "turn_id": turn_id,
+            "turn_seq": 1,
+            "prior_turn_id": None,
+            "goal_id": sc["initial_goal_id"],
+            "prior_goal_id": None,
+            "script_node_id": None,
+            "history_digest": hist_dig,
+            "input_digest": in_dig,
+            "supplement_count": 0,
+            "latest_input_digest": in_dig,
+            "entry_mode": arm["entry_mode"],
+            "candidate_set_digest": None,
+            "candidate_count": None,
+            "c8_intent_ref": None,
+            "selected_agent": agent_name,
+            "params_valid": True,
+            "dispatched": True,
+            "no_run_reason": None,
+            "turn_budget_cap": sc["budget_policy"]["turn_tool_cap"],
+            "turn_usage": dict(usage),
+            "delivered_run_id": run_id,
+            "delivered_output_revision": 1,
+            "delivered_output_digest": out_dig,
+        }
+        scenario_rec = {
+            "schema_version": 1,
+            "experiment_id": exp_id,
+            "cell_id": cid,
+            "scenario_id": sc["scenario_id"],
+            "question_id": sc["question_id"],
+            "replicate_id": cell["replicate_id"],
+            "arm_id": arm["arm_id"],
+            "input_source_stratum": sc["input_source_stratum"],
+            "execution_mode": arm["execution_mode"],
+            "entry_mode": arm["entry_mode"],
+            "initial_goal_id": sc["initial_goal_id"],
+            "initial_goal_digest": sc["initial_goal_digest"],
+            "script_digest": sc["script_digest"],
+            "budget_policy": dict(sc["budget_policy"]),
+            "progress_state": "terminal",
+            "terminal_status": "succeeded",
+            "stop_or_unrun_reason": None,
+            "usage": dict(usage),
+            "budget_violation": False,
+            "shared_evidence_refs": [],
+        }
+        tables["scenarios"].append(scenario_rec)
+        tables["turns"].append(turn_rec)
+        tables["runs"].append(run_rec)
+        tables["stages"].append(stage_rec)
+        tables["work_units"].append(unit_rec)
+        tables["attempts"].append(attempt_rec)
+        tables["events"].append(event_rec)
+        watermarks.append(
+            {
+                "cell_id": cid,
+                "producer_id": producer_id,
+                "stream_id": stream_id,
+                "last_seq": 1,
+            }
+        )
+        stream_details.append(
+            {
+                "experiment_id": exp_id,
+                "batch_id": batch_id,
+                "cell_id": cid,
+                "producer_id": producer_id,
+                "stream_id": stream_id,
+                "metering_boundary": "synthetic_transport",
+                "last_seq": 1,
+                "initial": False,
+            }
+        )
+        send_rows.append(
+            {
+                "schema_version": 1,
+                "experiment_id": exp_id,
+                "batch_id": batch_id,
+                "executor_repo": "bot",
+                "cell_id": cid,
+                "turn_id": turn_id,
+                "turn_seq": 1,
+                "run_id": run_id,
+                "producer_id": producer_id,
+                "stream_id": stream_id,
+                "seq": 1,
+                "call_id": call_id,
+                "attempt_no": 1,
+                "dispatch_id": disp_id,
+                "parent_call_id": None,
+                "permit_id": f"perm-{disp_id}",
+                "generation": 1,
+                "halt_version": 0,
+                "holder_ref": "holder-full-01",
+                "process_identity": "proc-full-01",
+                "metering_boundary": "synthetic_transport",
+                "call_category": "model",
+                "counts_against_tool_budget": False,
+                "request_digest": req_dig,
+                "recorded_ts": t0,
+                "dispatch_confirmation": "confirmed_sent",
+                "outcome": "succeeded",
+                "settlement_state": "settled_consumed",
+                "error_code": None,
+                "response_digest": None,
+                "usage": None,
+                "call_ledger_ref": None,
+                "settled_ts": t0,
+            }
+        )
+        cell_atts.append(
+            {
+                "cell_id": cid,
+                "stream_ids": [stream_id],
+                "dispatch_count": 1,
+                "tool_dispatch_count": 0,
+                "confirmed_sent_count": 1,
+                "failed_count": 0,
+                "proved_unsent_count": 0,
+                "unknown_count": 0,
+                "zero_call": False,
+                "zero_tool_call": True,
+                "verified": True,
+                "reasons": [],
+            }
+        )
+
+    sort_fns = {
+        "scenarios": c5_digests.scenario_sort_key,
+        "turns": c5_digests.turn_sort_key,
+        "runs": c5_digests.run_sort_key,
+        "stages": c5_digests.stage_sort_key,
+        "work_units": c5_digests.work_unit_sort_key,
+        "attempts": c5_digests.attempt_sort_key,
+        "events": c5_digests.event_sort_key,
+    }
+    for tname, key_fn in sort_fns.items():
+        tables[tname].sort(key=key_fn)
+    watermarks.sort(
+        key=lambda w: (w["cell_id"], w["producer_id"], w["stream_id"])
+    )
+    send_rows.sort(
+        key=lambda s: (
+            s["cell_id"],
+            s["call_id"],
+            s["attempt_no"],
+            s["dispatch_id"],
+        )
+    )
+
+    witness_dir.mkdir(parents=True, exist_ok=True)
+    witness_ref = f"wit-{batch_id}"
+    streams_bytes = audit_common.canonical_json_bytes(watermarks) + b"\n"
+    sends_bytes = c5_digests.canonical_jsonl_bytes(send_rows)
+    witness_doc = {
+        "schema_version": 1,
+        "experiment_id": exp_id,
+        "batch_id": batch_id,
+        "witness_ref": witness_ref,
+        "observed_dispatches": sorted(
+            str(r["dispatch_id"]) for r in send_rows
+        ),
+        "stream_directory": watermarks,
+    }
+    witness_bytes = audit_common.canonical_json_bytes(witness_doc) + b"\n"
+    witness_sha = audit_common.sha256_bytes(witness_bytes)
+    att_doc = {
+        "schema_version": 1,
+        "experiment_id": exp_id,
+        "batch_id": batch_id,
+        "observation_id": obs_id,
+        "executor_repo": "bot",
+        "custodian_id": "witness-custodian-1",
+        "custodian_kind": "independent_witness_custodian",
+        "witness_ref": witness_ref,
+        "cutoff_ts": cutoff_ts,
+        "witness_manifest_sha256": witness_sha,
+        "streams_sha256": audit_common.sha256_bytes(streams_bytes),
+        "sends_sha256": audit_common.sha256_bytes(sends_bytes),
+        "metering_boundaries": ["synthetic_transport"],
+        "tool_categories": ["retrieval", "tool"],
+        "zero_call_close_conditions": ["all_streams_registered"],
+        "initial_streams": [],
+        "stream_details": stream_details,
+        "zero_call_cells": sorted(
+            a["cell_id"]
+            for a in cell_atts
+            if a["zero_call"] and a["verified"]
+        ),
+        "cell_attestations": cell_atts,
+    }
+    (witness_dir / "streams.json").write_bytes(streams_bytes)
+    (witness_dir / "sends.jsonl").write_bytes(sends_bytes)
+    (witness_dir / "witness.json").write_bytes(witness_bytes)
+    (witness_dir / "attestations.json").write_bytes(
+        audit_common.canonical_json_bytes(att_doc) + b"\n"
+    )
+
+    delivery_dir = job_dir / "delivery"
+    delivery_dir.mkdir(parents=True, exist_ok=False)
+    sent_bytes: dict[str, bytes] = {}
+    file_entries: list[dict[str, Any]] = []
+    for fname in c5_reader.PACK_JSONL_FILES:
+        tname = fname[: -len(".jsonl")]
+        raw = c5_digests.canonical_jsonl_bytes(tables[tname])
+        (delivery_dir / fname).write_bytes(raw)
+        sent_bytes[fname] = raw
+        file_entries.append(
+            {
+                "path": fname,
+                "row_count": len(tables[tname]),
+                "byte_length": len(raw),
+                "sha256": audit_common.sha256_bytes(raw),
+            }
+        )
+    cell_ids = sorted(str(c["cell_id"]) for c in projection["assigned_cells"])
+    manifest = {
+        "schema_version": 1,
+        "contract_name": "bot-run-config",
+        "contract_manifest_sha256": src["manifest_sha256"],
+        "producer_commit": producer_commit,
+        "experiment_id": exp_id,
+        "executor_repo": "bot",
+        "plan_digest": projection["plan_digest"],
+        "projection_digest": projection["projection_digest"],
+        "observation_id": obs_id,
+        "batch_id": batch_id,
+        "batch_revision": 1,
+        "prior_manifest_sha256": None,
+        "prior_observation_manifest_sha256": None,
+        "revision_reason": None,
+        "revision_evidence_refs": [],
+        "changed_cell_ids": [],
+        "cutoff_ts": cutoff_ts,
+        "exported_ts": exported_ts,
+        "witness_ref": witness_ref,
+        "witness_manifest_sha256": witness_sha,
+        "stream_watermarks": watermarks,
+        "assigned_cell_set_digest": c5_digests.assigned_cell_set_digest(
+            cell_ids
+        ),
+        "assigned_cell_count": len(cell_ids),
+        "files": file_entries,
+    }
+    manifest_bytes = audit_common.canonical_json_bytes(manifest) + b"\n"
+    (delivery_dir / "manifest.json").write_bytes(manifest_bytes)
+    sent_bytes["manifest.json"] = manifest_bytes
+
+    registration = {
+        "schema_version": 1,
+        "experiment_id": exp_id,
+        "batch_id": batch_id,
+        "observation_id": obs_id,
+        "batch_revision": 1,
+        "manifest_sha256": audit_common.sha256_bytes(manifest_bytes),
+    }
+    (job_dir / "registration.json").write_bytes(
+        audit_common.canonical_json_bytes(registration) + b"\n"
+    )
+    return sent_bytes
+
+
+def test_full_bridge(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Task 28 prepare-full -> register -> paired_ablation -> check-full."""
+    from scripts import paired_ablation
+
+    run_dir = tmp_path / "run_dir"
+    man_case = tmp_path / "man_case"
+    b_witness = tmp_path / "b_witness"
+    trust_w1 = tmp_path / "trust_w1" / "trust.json"
+    run_dir.mkdir()
+    man_case.mkdir()
+    b_witness.mkdir()
+
+    monkeypatch.setenv("B_WITNESS", str(b_witness))
+    monkeypatch.setenv("C5_TEST_PRODUCER_SHA", SYNTH_PRODUCER_SHA)
+    monkeypatch.setenv("C5_TEST_TRUST", str(trust_w1))
+    monkeypatch.delenv("C5_OBSERVATION_ID", raising=False)
+
+    rc_prep = c5_bridge.main(["prepare-full", str(run_dir), str(man_case)])
+    prep_out = capsys.readouterr()
+    assert rc_prep == 0, prep_out.err
+    prep_doc = json.loads(prep_out.out)
+    assert prep_doc["action"] == "prepare-full"
+    assert prep_doc["trust_file"] == "external:C5_TEST_TRUST"
+    assert prep_doc["coverage_gaps"]
+    assert prep_doc["pending_live_verification"]
+
+    # Strict exchange isolation: RUN_DIR contains ONLY jobs/<opaque_id>/
+    assert sorted(p.name for p in run_dir.iterdir()) == ["jobs"]
+    job_dirs = sorted(p for p in (run_dir / "jobs").iterdir() if p.is_dir())
+    assert len(job_dirs) >= 2
+    for jdir in job_dirs:
+        assert sorted(p.name for p in jdir.iterdir()) == [
+            "binding.json",
+            "projection.json",
+        ]
+
+    # Private artifacts live strictly inside MAN_CASE; trust lives externally
+    assert (man_case / "plan.json").is_file()
+    assert (man_case / "m_control_trust.json").is_file()
+    assert not (man_case / "trust.json").exists()
+    assert trust_w1.is_file()
+    assert (man_case / "scores.json").is_file()
+    assert (man_case / "m_control" / "control-manifest.json").is_file()
+    assert (man_case / "m_control" / "controls.jsonl").is_file()
+    assert (man_case / "m_witness" / "witness.json").is_file()
+
+    sent_by_job: dict[str, dict[str, bytes]] = {}
+    for jdir in job_dirs:
+        sent_by_job[jdir.name] = _simulate_official_bot_delivery(
+            jdir,
+            b_witness / jdir.name,
+            producer_commit=SYNTH_PRODUCER_SHA,
+        )
+
+    rc_reg = c5_bridge.main(["register", str(run_dir), str(man_case)])
+    reg_out = capsys.readouterr()
+    assert rc_reg == 0, reg_out.err
+    reg_doc = json.loads(reg_out.out)
+    assert reg_doc["action"] == "register"
+    assert reg_doc["dual_audit_verified"] is True
+
+    rc_pa = paired_ablation.main(
+        [
+            "--manifest",
+            str(man_case / "plan.json"),
+            "--deliveries",
+            str(man_case / "register.json"),
+            "--evidence",
+            str(man_case / "proof.json"),
+            "--judgments",
+            str(man_case / "scores.json"),
+            "--output-dir",
+            str(man_case / "out"),
+        ]
+    )
+    pa_out = capsys.readouterr()
+    assert rc_pa == 0, pa_out.err
+
+    rc_chk = c5_bridge.main(["check-full", str(run_dir), str(man_case)])
+    chk_out = capsys.readouterr()
+    assert rc_chk == 0, chk_out.err
+    chk_doc = json.loads(chk_out.out)
+    assert chk_doc["action"] == "check-full"
+    assert chk_doc["received_bytes_eq_sent_bytes"] is True
+    assert chk_doc["coverage_keys"] == chk_doc["expected_cells"]
+    assert chk_doc["real_eligible"] == 0
+    assert chk_doc["analysis_lock_verified"] is True
+    for jname, sent_map in sent_by_job.items():
+        for fname, raw in sent_map.items():
+            rec_path = man_case / "intake" / jname / "delivery" / fname
+            assert rec_path.read_bytes() == raw
+
+    for mod_name, rel_name in (
+        ("tests.c5_bridge_full", "c5_bridge_full.py"),
+        ("tests.c5_bridge_mutants", "c5_bridge_mutants.py"),
+    ):
+        proc_s = subprocess.run(
+            [sys.executable, "-S", "-c", f"import {mod_name}"],
+            cwd=REPO_ROOT,
+            env={
+                "PATH": "/usr/local/bin:/usr/bin:/bin",
+                "PYTHONDONTWRITEBYTECODE": "1",
+                "PYTHONPATH": ".",
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc_s.returncode == 0, proc_s.stderr
+        tree_s = ast.parse((REPO_ROOT / "tests" / rel_name).read_text("utf-8"))
+        imp_s: set[str] = set()
+        for node in ast.walk(tree_s):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    imp_s.add(alias.name.split(".")[0])
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imp_s.add(node.module.split(".")[0])
+        assert not (imp_s & {"mcp_server_phytomni", "mcp_client_phytomni"})
+        stdlib_s = getattr(sys, "stdlib_module_names", frozenset())
+        assert not (imp_s - set(stdlib_s) - {"scripts"})
+
+    # Separate observation window + whole-batch rev2 remain independent
+    run_w2 = tmp_path / "run_w2"
+    man_w2 = tmp_path / "man_w2"
+    wit_w2 = tmp_path / "wit_w2"
+    trust_w2 = tmp_path / "trust_w2" / "trust.json"
+    run_w2.mkdir()
+    man_w2.mkdir()
+    wit_w2.mkdir()
+    monkeypatch.setenv("B_WITNESS", str(wit_w2))
+    monkeypatch.setenv("C5_OBSERVATION_ID", "obs-full-w2")
+    monkeypatch.setenv("C5_TEST_TRUST", str(trust_w2))
+    assert c5_bridge.main(["prepare-full", str(run_w2), str(man_w2)]) == 0
+    capsys.readouterr()
+    for jdir in sorted((run_w2 / "jobs").iterdir()):
+        _simulate_official_bot_delivery(
+            jdir,
+            wit_w2 / jdir.name,
+            producer_commit=SYNTH_PRODUCER_SHA,
+            cutoff_ts="2026-12-19T11:05:00.000Z",
+            exported_ts="2026-12-19T11:06:00.000Z",
+        )
+    # Emit whole-batch revision (batch_revision=2) with correction_note
+    from tests import c5_bridge_mutants
+
+    j_rev = run_w2 / "jobs" / "job-b01"
+    shutil.copytree(j_rev / "delivery", j_rev / "delivery_rev2")
+    shutil.copy2(j_rev / "registration.json", j_rev / "registration_rev2.json")
+    v1_raw_sha = audit_common.sha256_file(j_rev / "delivery" / "manifest.json")
+    evs_w2 = [
+        audit_common.load_strict_json_bytes(ln)
+        for ln in (j_rev / "delivery_rev2" / "events.jsonl")
+        .read_bytes()[:-1]
+        .split(b"\n")
+    ]
+    c0_w2 = [e for e in evs_w2 if e["cell_id"] == "cell-m0-w0-r1"]
+    note_w2 = {
+        **c0_w2[-1],
+        "seq": int(c0_w2[-1]["seq"]) + 1,
+        "event_id": "ev-corr-note-w2",
+        "event_type": "correction_note",
+        "event_ts": "2026-12-19T11:04:00.000Z",
+        "recorded_ts": "2026-12-19T11:06:30.000Z",
+        "subject_kind": "run",
+        "subject_id": c0_w2[-1]["run_id"],
+        "dispatch_id": None,
+        "reason_code": "pre_cutoff_export_omission",
+        "evidence_ref": "ev-rev2-w2-01",
+        "causal_refs": [c0_w2[-1]["event_id"]],
+    }
+    all_evs_w2 = sorted(
+        [*evs_w2, note_w2],
+        key=lambda r: (
+            r["cell_id"],
+            r["producer_id"],
+            r["stream_id"],
+            r["seq"],
+        ),
+    )
+    (j_rev / "delivery_rev2" / "events.jsonl").write_bytes(
+        c5_digests.canonical_jsonl_bytes(all_evs_w2)
+    )
+    sc_rows = [
+        audit_common.load_strict_json_bytes(ln)
+        for ln in (j_rev / "delivery_rev2" / "scenarios.jsonl")
+        .read_bytes()[:-1]
+        .split(b"\n")
+    ]
+    for row in sc_rows:
+        if row["cell_id"] == "cell-m0-w0-r1":
+            row["shared_evidence_refs"] = ["ev-rev2-w2-01"]
+    (j_rev / "delivery_rev2" / "scenarios.jsonl").write_bytes(
+        c5_digests.canonical_jsonl_bytes(sc_rows)
+    )
+    m2 = audit_common.load_strict_json_bytes(
+        (j_rev / "delivery_rev2" / "manifest.json").read_bytes()
+    )
+    assert isinstance(m2, dict)
+    m2["batch_revision"] = 2
+    m2["prior_manifest_sha256"] = v1_raw_sha
+    m2["revision_reason"] = "pre_cutoff_export_omission"
+    m2["revision_evidence_refs"] = ["ev-rev2-w2-01"]
+    m2["changed_cell_ids"] = ["cell-m0-w0-r1"]
+    m2["exported_ts"] = "2026-12-19T11:07:00.000Z"
+    for wm in m2["stream_watermarks"]:
+        if wm["cell_id"] == "cell-m0-w0-r1":
+            wm["last_seq"] = int(wm["last_seq"]) + 1
+    (j_rev / "delivery_rev2" / "manifest.json").write_bytes(
+        audit_common.canonical_json_bytes(m2) + b"\n"
+    )
+    c5_bridge_mutants._resign_outer_delivery(
+        j_rev,
+        delivery_name="delivery_rev2",
+        reg_name="registration_rev2.json",
+        recompute_run_digests=True,
+    )
+    (man_w2 / "revision_evidence").mkdir()
+    (man_w2 / "revision_evidence" / "job-b01.json").write_bytes(
+        audit_common.canonical_json_bytes(
+            {
+                "schema_version": 1,
+                "kind": "pre_cutoff_omission",
+                "common_cause_checked": True,
+                "common_cause_resolved": True,
+                "fact_time": "2026-12-19T11:04:00.000Z",
+                "discovery_time": "2026-12-19T11:06:30.000Z",
+                "exported_ts": "2026-12-19T11:07:00.000Z",
+                "revision_reason": "pre_cutoff_export_omission",
+                "revision_evidence_refs": ["ev-rev2-w2-01"],
+                "changed_cell_ids": ["cell-m0-w0-r1"],
+                "root_cause_scope": "batch_local",
+            }
+        )
+        + b"\n"
+    )
+
+    assert c5_bridge.main(["register", str(run_w2), str(man_w2)]) == 0
+    capsys.readouterr()
+    assert (
+        paired_ablation.main(
+            [
+                "--manifest",
+                str(man_w2 / "plan.json"),
+                "--deliveries",
+                str(man_w2 / "register.json"),
+                "--evidence",
+                str(man_w2 / "proof.json"),
+                "--judgments",
+                str(man_w2 / "scores.json"),
+                "--output-dir",
+                str(man_w2 / "out"),
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    assert c5_bridge.main(["check-full", str(run_w2), str(man_w2)]) == 0
+    w2_doc = json.loads(capsys.readouterr().out)
+    assert w2_doc["observation_id"] == "obs-full-w2"
+    assert w2_doc["observation_id"] != chk_doc["observation_id"]
+    assert w2_doc["coverage_keys"] == chk_doc["coverage_keys"]
+    assert w2_doc["real_eligible"] == 0
+    w2_lock = json.loads((man_w2 / "out" / "analysis-lock.json").read_text())
+    b1_lock = next(
+        r
+        for r in w2_lock["selected_revisions"]
+        if r["batch_id"] == "batch-full-b1"
+    )
+    assert b1_lock["batch_revision"] == 2
+
+
+def test_semantic_mutants(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Task 28 mutate exercises all 10 semantic categories on fresh copies."""
+    from scripts import paired_ablation
+
+    run_dir = tmp_path / "run_dir"
+    man_case = tmp_path / "man_case"
+    b_witness = tmp_path / "b_witness"
+    trust_ext = tmp_path / "trust_ext" / "trust.json"
+    run_dir.mkdir()
+    man_case.mkdir()
+    b_witness.mkdir()
+
+    monkeypatch.setenv("B_WITNESS", str(b_witness))
+    monkeypatch.setenv("C5_TEST_PRODUCER_SHA", SYNTH_PRODUCER_SHA)
+    monkeypatch.setenv("C5_TEST_TRUST", str(trust_ext))
+    monkeypatch.delenv("C5_OBSERVATION_ID", raising=False)
+
+    assert c5_bridge.main(["prepare-full", str(run_dir), str(man_case)]) == 0
+    capsys.readouterr()
+    for jdir in sorted((run_dir / "jobs").iterdir()):
+        _simulate_official_bot_delivery(
+            jdir,
+            b_witness / jdir.name,
+            producer_commit=SYNTH_PRODUCER_SHA,
+        )
+    # Include an already-approved rev2 with correction_note in positive RUN_DIR
+    from tests import c5_bridge_mutants
+
+    j1 = run_dir / "jobs" / "job-b01"
+    shutil.copytree(j1 / "delivery", j1 / "delivery_rev2")
+    shutil.copy2(j1 / "registration.json", j1 / "registration_rev2.json")
+    v1_sha = audit_common.sha256_file(j1 / "delivery" / "manifest.json")
+    evs_m = [
+        audit_common.load_strict_json_bytes(ln)
+        for ln in (j1 / "delivery_rev2" / "events.jsonl")
+        .read_bytes()[:-1]
+        .split(b"\n")
+    ]
+    c0_m = [e for e in evs_m if e["cell_id"] == "cell-m0-w0-r1"]
+    note_m = {
+        **c0_m[-1],
+        "seq": int(c0_m[-1]["seq"]) + 1,
+        "event_id": "ev-corr-note-mut",
+        "event_type": "correction_note",
+        "event_ts": "2026-12-19T10:04:00.000Z",
+        "recorded_ts": "2026-12-19T10:06:30.000Z",
+        "subject_kind": "run",
+        "subject_id": c0_m[-1]["run_id"],
+        "dispatch_id": None,
+        "reason_code": "pre_cutoff_export_omission",
+        "evidence_ref": "ev-rev2-mut-01",
+        "causal_refs": [c0_m[-1]["event_id"]],
+    }
+    all_evs_m = sorted(
+        [*evs_m, note_m],
+        key=lambda r: (
+            r["cell_id"],
+            r["producer_id"],
+            r["stream_id"],
+            r["seq"],
+        ),
+    )
+    (j1 / "delivery_rev2" / "events.jsonl").write_bytes(
+        c5_digests.canonical_jsonl_bytes(all_evs_m)
+    )
+    sc_m = [
+        audit_common.load_strict_json_bytes(ln)
+        for ln in (j1 / "delivery_rev2" / "scenarios.jsonl")
+        .read_bytes()[:-1]
+        .split(b"\n")
+    ]
+    for row in sc_m:
+        if row["cell_id"] == "cell-m0-w0-r1":
+            row["shared_evidence_refs"] = ["ev-rev2-mut-01"]
+    (j1 / "delivery_rev2" / "scenarios.jsonl").write_bytes(
+        c5_digests.canonical_jsonl_bytes(sc_m)
+    )
+    m2_m = audit_common.load_strict_json_bytes(
+        (j1 / "delivery_rev2" / "manifest.json").read_bytes()
+    )
+    assert isinstance(m2_m, dict)
+    m2_m["batch_revision"] = 2
+    m2_m["prior_manifest_sha256"] = v1_sha
+    m2_m["revision_reason"] = "pre_cutoff_export_omission"
+    m2_m["revision_evidence_refs"] = ["ev-rev2-mut-01"]
+    m2_m["changed_cell_ids"] = ["cell-m0-w0-r1"]
+    m2_m["exported_ts"] = "2026-12-19T10:07:00.000Z"
+    for wm in m2_m["stream_watermarks"]:
+        if wm["cell_id"] == "cell-m0-w0-r1":
+            wm["last_seq"] = int(wm["last_seq"]) + 1
+    (j1 / "delivery_rev2" / "manifest.json").write_bytes(
+        audit_common.canonical_json_bytes(m2_m) + b"\n"
+    )
+    c5_bridge_mutants._resign_outer_delivery(
+        j1,
+        delivery_name="delivery_rev2",
+        reg_name="registration_rev2.json",
+        recompute_run_digests=True,
+    )
+    (man_case / "revision_evidence").mkdir()
+    (man_case / "revision_evidence" / "job-b01.json").write_bytes(
+        audit_common.canonical_json_bytes(
+            {
+                "schema_version": 1,
+                "kind": "pre_cutoff_omission",
+                "common_cause_checked": True,
+                "common_cause_resolved": True,
+                "fact_time": "2026-12-19T10:04:00.000Z",
+                "discovery_time": "2026-12-19T10:06:30.000Z",
+                "exported_ts": "2026-12-19T10:07:00.000Z",
+                "revision_reason": "pre_cutoff_export_omission",
+                "revision_evidence_refs": ["ev-rev2-mut-01"],
+                "changed_cell_ids": ["cell-m0-w0-r1"],
+                "root_cause_scope": "batch_local",
+            }
+        )
+        + b"\n"
+    )
+    assert c5_bridge.main(["register", str(run_dir), str(man_case)]) == 0
+    capsys.readouterr()
+    assert (
+        paired_ablation.main(
+            [
+                "--manifest",
+                str(man_case / "plan.json"),
+                "--deliveries",
+                str(man_case / "register.json"),
+                "--evidence",
+                str(man_case / "proof.json"),
+                "--judgments",
+                str(man_case / "scores.json"),
+                "--output-dir",
+                str(man_case / "out"),
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+
+    def _tree_digests(root: Path) -> dict[str, str]:
+        return {
+            str(p.relative_to(root)): audit_common.sha256_file(p)
+            for p in sorted(root.rglob("*"))
+            if p.is_file()
+        }
+
+    before_run = _tree_digests(run_dir)
+    before_man = _tree_digests(man_case)
+    before_wit = _tree_digests(b_witness)
+
+    rc_mut = c5_bridge.main(["mutate", str(run_dir), str(man_case)])
+    mut_out = capsys.readouterr()
+    assert rc_mut == 0, mut_out.err
+    mut_doc = json.loads(mut_out.out)
+    assert mut_doc["action"] == "mutate"
+    expected_categories = {
+        "structure",
+        "identity",
+        "ownership",
+        "timing",
+        "input_order",
+        "evidence_conditions",
+        "roles",
+        "budgets",
+        "revisions",
+        "scoring",
+    }
+    assert set(mut_doc["categories_verified"]) == expected_categories
+    assert mut_doc["mutants_passed"] == len(mut_doc["results"])
+    assert mut_doc["mutants_passed"] >= 10
+    for item in mut_doc["results"]:
+        assert item["matched"] is True
+        assert item["actual_code"] == item["expected_code"]
+        assert item["actual_path"] == item["expected_path"]
+
+    # Positive artifacts MUST remain completely untouched after mutate
+    assert _tree_digests(run_dir) == before_run
+    assert _tree_digests(man_case) == before_man
+    assert _tree_digests(b_witness) == before_wit
+
+
+def test_adversarial_review_fixes_manuscript(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """RED->GREEN regressions for BLOCKER-1/3, MAJOR-1..5, MINOR-1/4."""
+    from scripts import paired_ablation
+
+    # MAJOR-1: unset C5_TEST_TRUST or C5_TEST_TRUST inside MAN_CASE rejected
+    r0, m0, w0 = tmp_path / "r0", tmp_path / "m0", tmp_path / "w0"
+    r0.mkdir()
+    m0.mkdir()
+    w0.mkdir()
+    monkeypatch.setenv("B_WITNESS", str(w0))
+    monkeypatch.setenv("C5_TEST_PRODUCER_SHA", SYNTH_PRODUCER_SHA)
+    monkeypatch.delenv("C5_TEST_TRUST", raising=False)
+    assert c5_bridge.main(["prepare-full", str(r0), str(m0)]) == 2
+    assert capsys.readouterr().err.strip() == "missing_env at C5_TEST_TRUST"
+
+    monkeypatch.setenv("C5_TEST_TRUST", str(m0 / "trust.json"))
+    assert c5_bridge.main(["prepare-full", str(r0), str(m0)]) == 2
+    assert capsys.readouterr().err.strip() == "path_overlap at C5_TEST_TRUST"
+
+    # External out-of-band trust directory outside BOTH RUN_DIR & MAN_CASE
+    tdir = tmp_path / "trust_ext"
+    tdir.mkdir()
+    tfile = tdir / "trust.json"
+    monkeypatch.setenv("C5_TEST_TRUST", str(tfile))
+    rc_p = c5_bridge.main(["prepare-full", str(r0), str(m0)])
+    out_p = capsys.readouterr()
+    assert rc_p == 0, out_p.err
+    prep_doc = json.loads(out_p.out)
+
+    # MAJOR-1: C5_TEST_TRUST has ONLY bot locks; M control lock stays in MAN
+    t_bundle = json.loads(tfile.read_text("utf-8"))
+    assert {lk["executor_repo"] for lk in t_bundle["locks"]} == {"bot"}
+    assert (m0 / "m_control_trust.json").is_file()
+    assert not (m0 / "trust.json").exists()
+
+    # MINOR-1: no host absolute paths in prepare-full stdout
+    assert not str(prep_doc["trust_file"]).startswith("/")
+    assert str(tmp_path) not in out_p.out
+
+    # MAJOR-2: explicit offline CLI seams in COVERAGE_GAPS
+    gaps = set(prep_doc["coverage_gaps"])
+    for seam in (
+        "real_agent_graph_dispatch_offline_double",
+        "relay_gateway_controlled_double_cli_wiring",
+        "multi_turn_dialogue_script_playback_cli_wiring",
+        "pause_handover_resume_recovery_cli_wiring",
+    ):
+        assert seam in gaps
+
+    # Emit Bot deliveries + approved rev2 with real correction_note
+    from tests import c5_bridge_mutants
+
+    for jdir in sorted((r0 / "jobs").iterdir()):
+        _simulate_official_bot_delivery(
+            jdir, w0 / jdir.name, producer_commit=SYNTH_PRODUCER_SHA
+        )
+    j1 = r0 / "jobs" / "job-b01"
+    shutil.copytree(j1 / "delivery", j1 / "delivery_rev2")
+    shutil.copy2(j1 / "registration.json", j1 / "registration_rev2.json")
+    v1_raw_sha = audit_common.sha256_file(j1 / "delivery" / "manifest.json")
+    evs_v1 = [
+        audit_common.load_strict_json_bytes(ln)
+        for ln in (j1 / "delivery_rev2" / "events.jsonl")
+        .read_bytes()[:-1]
+        .split(b"\n")
+    ]
+    c0_evs = [e for e in evs_v1 if e["cell_id"] == "cell-m0-w0-r1"]
+    note_ev = {
+        **c0_evs[-1],
+        "seq": int(c0_evs[-1]["seq"]) + 1,
+        "event_id": "ev-corr-note-b3",
+        "event_type": "correction_note",
+        "event_ts": "2026-12-19T10:04:00.000Z",
+        "recorded_ts": "2026-12-19T10:06:30.000Z",
+        "subject_kind": "run",
+        "subject_id": c0_evs[-1]["run_id"],
+        "dispatch_id": None,
+        "reason_code": "pre_cutoff_export_omission",
+        "evidence_ref": "ev-rev2-b3-01",
+        "causal_refs": [c0_evs[-1]["event_id"]],
+    }
+    all_evs = sorted(
+        [*evs_v1, note_ev],
+        key=lambda r: (
+            r["cell_id"],
+            r["producer_id"],
+            r["stream_id"],
+            r["seq"],
+        ),
+    )
+    (j1 / "delivery_rev2" / "events.jsonl").write_bytes(
+        c5_digests.canonical_jsonl_bytes(all_evs)
+    )
+    sc_rows = [
+        audit_common.load_strict_json_bytes(ln)
+        for ln in (j1 / "delivery_rev2" / "scenarios.jsonl")
+        .read_bytes()[:-1]
+        .split(b"\n")
+    ]
+    for row in sc_rows:
+        if row["cell_id"] == "cell-m0-w0-r1":
+            row["shared_evidence_refs"] = ["ev-rev2-b3-01"]
+    (j1 / "delivery_rev2" / "scenarios.jsonl").write_bytes(
+        c5_digests.canonical_jsonl_bytes(sc_rows)
+    )
+    m2 = audit_common.load_strict_json_bytes(
+        (j1 / "delivery_rev2" / "manifest.json").read_bytes()
+    )
+    assert isinstance(m2, dict)
+    m2["batch_revision"] = 2
+    m2["prior_manifest_sha256"] = v1_raw_sha
+    m2["revision_reason"] = "pre_cutoff_export_omission"
+    m2["revision_evidence_refs"] = ["ev-rev2-b3-01"]
+    m2["changed_cell_ids"] = ["cell-m0-w0-r1"]
+    m2["exported_ts"] = "2026-12-19T10:07:00.000Z"
+    for wm in m2["stream_watermarks"]:
+        if wm["cell_id"] == "cell-m0-w0-r1":
+            wm["last_seq"] = int(wm["last_seq"]) + 1
+    (j1 / "delivery_rev2" / "manifest.json").write_bytes(
+        audit_common.canonical_json_bytes(m2) + b"\n"
+    )
+    c5_bridge_mutants._resign_outer_delivery(
+        j1,
+        delivery_name="delivery_rev2",
+        reg_name="registration_rev2.json",
+        recompute_run_digests=True,
+    )
+
+    # MAJOR-3: missing external revision evidence MUST fail closed
+    rc_no_ev = c5_bridge.main(["register", str(r0), str(m0)])
+    err_no_ev = capsys.readouterr().err
+    assert rc_no_ev == 2
+    assert "missing_revision_evidence" in err_no_ev
+
+    # Supply valid external revision evidence in MAN_CASE/revision_evidence/
+    rev_ev_dir = m0 / "revision_evidence"
+    rev_ev_dir.mkdir()
+    (rev_ev_dir / "job-b01.json").write_bytes(
+        audit_common.canonical_json_bytes(
+            {
+                "schema_version": 1,
+                "kind": "pre_cutoff_omission",
+                "common_cause_checked": True,
+                "common_cause_resolved": True,
+                "fact_time": "2026-12-19T10:04:00.000Z",
+                "discovery_time": "2026-12-19T10:06:30.000Z",
+                "exported_ts": "2026-12-19T10:07:00.000Z",
+                "revision_reason": "pre_cutoff_export_omission",
+                "revision_evidence_refs": ["ev-rev2-b3-01"],
+                "changed_cell_ids": ["cell-m0-w0-r1"],
+                "root_cause_scope": "batch_local",
+            }
+        )
+        + b"\n"
+    )
+
+    rc_reg = c5_bridge.main(["register", str(r0), str(m0)])
+    out_reg = capsys.readouterr()
+    assert rc_reg == 0, out_reg.err
+    # MINOR-1: intake_receipts.json contains zero host absolute paths
+    receipts_txt = (m0 / "intake_receipts.json").read_text("utf-8")
+    assert str(tmp_path) not in receipts_txt
+    assert '"source_dir": "/' not in receipts_txt
+
+    assert (
+        paired_ablation.main(
+            [
+                "--manifest",
+                str(m0 / "plan.json"),
+                "--deliveries",
+                str(m0 / "register.json"),
+                "--evidence",
+                str(m0 / "proof.json"),
+                "--judgments",
+                str(m0 / "scores.json"),
+                "--output-dir",
+                str(m0 / "out"),
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    rc_chk = c5_bridge.main(["check-full", str(r0), str(m0)])
+    out_chk = capsys.readouterr()
+    assert rc_chk == 0, out_chk.err
+
+    # BLOCKER-3: mutate MUST succeed when RUN_DIR ALREADY has delivery_rev2
+    rc_mut = c5_bridge.main(["mutate", str(r0), str(m0)])
+    out_mut = capsys.readouterr()
+    assert rc_mut == 0, out_mut.err
+    mut_doc = json.loads(out_mut.out)
+    assert mut_doc["mutants_passed"] == 10
+    by_cat = {r["category"]: r for r in mut_doc["results"]}
+    # MAJOR-5: m06 and m07 hit real semantic checks, not crude file deletion
+    assert by_cat["evidence_conditions"]["expected_code"] != "missing_evidence"
+    assert (
+        by_cat["roles"]["expected_path"] != "runs[0].requested_config"
+    )
+
+    # MAJOR-4: tampered m_witness/streams.json rejected by register
+    m_tamper_w = tmp_path / "m_tamper_w"
+    shutil.copytree(m0, m_tamper_w)
+    (m_tamper_w / "m_witness" / "streams.json").write_bytes(b"[]\n")
+    rc_mw = c5_bridge.main(["register", str(r0), str(m_tamper_w)])
+    assert rc_mw == 2
+    assert "witness_digest_mismatch" in capsys.readouterr().err
+
+    # MAJOR-4: canary leaked in out/coverage.json rejected by check-full
+    m_tamper_c = tmp_path / "m_tamper_c"
+    shutil.copytree(m0, m_tamper_c)
+    cov_p = m_tamper_c / "out" / "coverage.json"
+    cov_p.write_bytes(cov_p.read_bytes() + b"\n/* PROMPT_CANARY */\n")
+    rc_cc = c5_bridge.main(["check-full", str(r0), str(m_tamper_c)])
+    assert rc_cc == 2
+    assert "private_leak_detected" in capsys.readouterr().err
+
+    # BLOCKER-1: unverified cell_attestation in B_WITNESS fails closed
+    w_unver = tmp_path / "w_unver"
+    m_unver = tmp_path / "m_unver"
+    shutil.copytree(w0, w_unver)
+    shutil.copytree(m0, m_unver)
+    att_p = w_unver / "job-b01" / "attestations.json"
+    att_o = json.loads(att_p.read_text("utf-8"))
+    att_o["cell_attestations"][0]["verified"] = False
+    att_o["cell_attestations"][0]["reasons"] = ["observer_fault"]
+    att_p.write_bytes(audit_common.canonical_json_bytes(att_o) + b"\n")
+    monkeypatch.setenv("B_WITNESS", str(w_unver))
+    rc_uv = c5_bridge.main(["register", str(r0), str(m_unver)])
+    assert rc_uv == 2
+    assert "witness_audit_failed" in capsys.readouterr().err
+
+    # BLOCKER-1: malformed JSON in B_WITNESS/streams.json wraps cleanly
+    w_badj = tmp_path / "w_badj"
+    m_badj = tmp_path / "m_badj"
+    shutil.copytree(w0, w_badj)
+    shutil.copytree(m0, m_badj)
+    (w_badj / "job-b01" / "streams.json").write_bytes(b"{not-json")
+    monkeypatch.setenv("B_WITNESS", str(w_badj))
+    rc_bj = c5_bridge.main(["register", str(r0), str(m_badj)])
+    assert rc_bj == 2
+    assert "invalid_json at witness.streams.json" in capsys.readouterr().err
+
+    # MAJOR-4: m_control_trust mismatch rejected by register
+    m_badt = tmp_path / "m_badt"
+    shutil.copytree(m0, m_badt)
+    mt_p = m_badt / "m_control_trust.json"
+    mt_o = json.loads(mt_p.read_text("utf-8"))
+    mt_o["locks"][0]["producer_sha"] = "f" * 40
+    mt_p.write_bytes(audit_common.canonical_json_bytes(mt_o) + b"\n")
+    monkeypatch.setenv("B_WITNESS", str(w0))
+    rc_mt = c5_bridge.main(["register", str(r0), str(m_badt)])
+    assert rc_mt == 2
+    assert "producer_commit_mismatch" in capsys.readouterr().err

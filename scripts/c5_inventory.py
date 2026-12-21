@@ -4276,6 +4276,26 @@ def reconcile_selected(
         if "unknown_common_cause_scope" in rcodes:
             extra_global_codes.add("global_integrity_failure")
 
+        deliv_raw = plain["delivery"]
+        synth_only_feed = (
+            not usable
+            and not selected
+            and explicit_sel
+            and not isolated
+            and not cc_iso
+            and not known_def
+            and not new_ok
+            and rcodes == {"synthetic_observation"}
+            and isinstance(deliv_raw, Mapping)
+            and isinstance(deliv_raw.get("dispositions"), Mapping)
+            and bool(deliv_raw["dispositions"])
+            and all(
+                isinstance(cs, Mapping)
+                and cs.get("observation_mode") == "synthetic"
+                and cs.get("admitted") is False
+                for cs in deliv_raw["dispositions"].values()
+            )
+        )
         allowed_to_feed = (
             usable
             and selected
@@ -4284,12 +4304,16 @@ def reconcile_selected(
             and not cc_iso
             and (new_ok or allow_historical_lock)
         )
-        if not allowed_to_feed:
+        if not allowed_to_feed and not synth_only_feed:
             if require_all_usable:
                 raise InventoryError(
                     "unusable_revision_selection", rpath
                 ) from None
             continue
+        if synth_only_feed and require_all_usable:
+            raise InventoryError(
+                "unusable_revision_selection", rpath
+            ) from None
 
         delivery = plain["delivery"]
         if not isinstance(delivery, Mapping):

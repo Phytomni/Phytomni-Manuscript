@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 import errno
+import importlib
 import json
 import os
 from pathlib import Path
@@ -1455,30 +1456,54 @@ def _optional_env_path(var_name: str) -> Path | None:
     return _validate_path_input(val, var_name)
 
 
+_FULL_ACTIONS = frozenset({"prepare-full", "register", "check-full", "mutate"})
+
+
+def _run_full_action(
+    action: str, raw_run_dir: str, raw_man_case: str
+) -> dict[str, Any]:
+    run_dir = _validate_path_input(raw_run_dir, "run_dir")
+    man_case = _validate_path_input(raw_man_case, "man_case")
+    full_mod = importlib.import_module("tests.c5_bridge_full")
+    try:
+        if action == "prepare-full":
+            return dict(full_mod.prepare_full(run_dir, man_case))
+        if action == "register":
+            return dict(full_mod.register_full(run_dir, man_case))
+        if action == "check-full":
+            return dict(full_mod.check_full(run_dir, man_case))
+        mut_mod = importlib.import_module("tests.c5_bridge_mutants")
+        return dict(mut_mod.mutate_full(run_dir, man_case))
+    except full_mod.FULL_BRIDGE_ERROR_TYPES as exc:
+        raise BridgeError(exc.code, exc.path) from None
+
+
 def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint supporting ``prepare <run_dir>`` & ``verify``."""
+    """CLI entrypoint for Task 07 pilot & Task 28 full bridge actions."""
     args = list(sys.argv[1:] if argv is None else argv)
     try:
-        if len(args) != 2 or args[0] not in ("prepare", "verify"):
-            raise BridgeError("invalid_arguments", "argv") from None
-        action, raw_run_dir = args[0], args[1]
-        run_dir = _validate_path_input(raw_run_dir, "run_dir")
-        trust_path = _require_env_path("C5_TEST_TRUST")
-
-        if action == "prepare":
-            private_dir = _optional_env_path("C5_MAN_PRIVATE_DIR")
-            result = prepare_run(
-                run_dir,
-                trust_path=trust_path,
-                private_dir=private_dir,
-            )
+        if len(args) == 2 and args[0] in ("prepare", "verify"):
+            action, raw_run_dir = args[0], args[1]
+            run_dir = _validate_path_input(raw_run_dir, "run_dir")
+            trust_path = _require_env_path("C5_TEST_TRUST")
+            if action == "prepare":
+                private_dir = _optional_env_path("C5_MAN_PRIVATE_DIR")
+                result = prepare_run(
+                    run_dir,
+                    trust_path=trust_path,
+                    private_dir=private_dir,
+                )
+            else:
+                witness_dir = _require_env_path("C5_TEST_WITNESS_DIR")
+                result = verify_run(
+                    run_dir,
+                    trust_path=trust_path,
+                    witness_dir=witness_dir,
+                )
+        elif len(args) == 3 and args[0] in _FULL_ACTIONS:
+            result = _run_full_action(args[0], args[1], args[2])
         else:
-            witness_dir = _require_env_path("C5_TEST_WITNESS_DIR")
-            result = verify_run(
-                run_dir,
-                trust_path=trust_path,
-                witness_dir=witness_dir,
-            )
+            raise BridgeError("invalid_arguments", "argv") from None
     except (
         BridgeError,
         c5_plan.PlanContractError,
