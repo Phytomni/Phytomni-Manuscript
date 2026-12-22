@@ -882,6 +882,17 @@ def test_cross_scope_jsonl_splice_and_legacy_alias_rejection() -> None:
         c3_capture.read_capture([], {"entries": [], "claims": []})
 
 
+def _split_jsonl_bytes(raw: bytes) -> list[bytes]:
+    text = raw.decode("utf-8")
+    if not text:
+        return []
+    trimmed = text[:-1] if text.endswith("\n") else text
+    return [
+        (line[:-1] if line.endswith("\r") else line).encode("utf-8")
+        for line in trimmed.split("\n")
+    ]
+
+
 def test_web_export_sequence_jsonl_and_missing_group() -> None:
     raw_jsonl = _read_fixture_bytes("fixtures/valid/web_export_sequence.jsonl")
     vectors = _load_fixture_json("expected/vectors.json")
@@ -920,7 +931,7 @@ def test_web_export_sequence_jsonl_and_missing_group() -> None:
             ),
         },
     }
-    res = c3_capture.read_capture(raw_jsonl.splitlines(), reg)
+    res = c3_capture.read_capture(_split_jsonl_bytes(raw_jsonl), reg)
     assert len(res.samples) == 2
     assert {s.question_id for s in res.samples} == {"Q-S4", "Q-EMPTY"}
     assert all(s.digest_verified is True for s in res.samples)
@@ -1148,8 +1159,7 @@ def test_adversarial_edge_cases() -> None:
         rev2, batch_id="batch-gap", record_seq=3, provenance_scope="stream"
     )
     res_rec_gap = c3_capture.read_capture(
-        rev1_lines[:0]
-        + _bundle_to_jsonl_lines(
+        _bundle_to_jsonl_lines(
             rev1, batch_id="batch-gap", record_seq=1, provenance_scope="stream"
         )
         + rec3_lines,
@@ -1351,4 +1361,243 @@ def test_adversarial_edge_cases() -> None:
     assert len(res_occ.rechecks) == 0
     assert len(res_occ.rejected_supplements) == 2
     assert len(res_occ.conflicts) == 1
+
+
+def test_review_regressions() -> None:
+    s4 = _load_fixture_json("fixtures/valid/s4_two_claims_same_doc_bundle.json")
+
+    # 1. Forged sibling raw_bundle (no locked bundle_metadata) must quarantine
+    # BOTH genuine JSONL copy/copies and the forged raw_bundle (never pick one).
+    stream_lines = _bundle_to_jsonl_lines(
+        s4, batch_id="batch-forged", record_seq=1, provenance_scope="stream"
+    )
+    history_lines = _bundle_to_jsonl_lines(
+        s4, batch_id="batch-forged", record_seq=2, provenance_scope="history"
+    )
+    forged_raw = copy.deepcopy(s4)
+    forged_raw["scope_summary"] = "FORGED"
+    res_forged = c3_capture.read_capture(
+        stream_lines + history_lines + [_canon_bytes(forged_raw)],
+        {"entries": [_registry_entry_for(s4, question_id="Q-S4")]},
+    )
+    assert res_forged.samples == ()
+    assert len(res_forged.conflicts) == 3
+    assert {c.provenance_scope for c in res_forged.conflicts} == {
+        "stream",
+        "history",
+        "raw_bundle",
+    }
+    assert len(res_forged.unmatched) == 1
+
+    # 2. Valid Web JSONL containing raw UTF-8 U+2028, U+2029, U+0085 and
+    # unescaped <, >, &, / must parse cleanly via both read_jsonl_export and
+    # read_capture without splitting mid-string.
+    uni_answer = "Gene X\u2028line\u2029para\u0085next <tag> & a/b."
+    uni_claim_text = "Gene X\u2028line\u2029para\u0085next <tag> & a/b."
+    uni_bundle = _make_bundle(
+        answer_text=uni_answer,
+        answer_identity={
+            "kind": "non_v2",
+            "answer_id": "ans-unicode-sep",
+        },
+        verification_id="ver-unicode-sep",
+        material_summary=[
+            {
+                "doc_id": "doc-uni",
+                "version": "v1",
+                "version_source": "upstream",
+                "version_byte_length": None,
+                "material_type": "paper",
+                "source_channels": ["retrieval"],
+                "acquisition_scope": "full_text",
+            }
+        ],
+        claims=[
+            {
+                "claim_id": "c-uni",
+                "text": uni_claim_text,
+                "qualifiers": [],
+                "in_target_scope": True,
+                "scope_status": "in_scope",
+                "check_status": "complete",
+                "has_conflict": False,
+                "incomplete_reason": None,
+                "parent_binding": None,
+                "occurrences": [
+                    {
+                        "occurrence_id": "o-uni",
+                        "quote": uni_answer,
+                        "context": uni_answer,
+                        "start": 0,
+                        "end": len(uni_answer),
+                        "section_id": "s1",
+                        "candidate_locators": [],
+                        "original_citations": [],
+                    }
+                ],
+            }
+        ],
+        evidence=[
+            {
+                "claim_id": "c-uni",
+                "text": uni_claim_text,
+                "doc_id": "doc-uni",
+                "version": "v1",
+                "version_source": "upstream",
+                "version_byte_length": None,
+                "locator": "p1",
+                "relation": "supports",
+                "snippet": "Snip\u2028\u2029\u0085 <ok> & x/y",
+                "doc_title": "Doc Uni",
+                "verification_origin": "auto_suggested",
+                "associations": [
+                    {"occurrence_id": "o-uni", "source_scope": "same_round_other"}
+                ],
+            }
+        ],
+    )
+    uni_jsonl = (
+        b"\n".join(
+            _bundle_to_jsonl_lines(
+                uni_bundle,
+                batch_id="batch-uni",
+                record_seq=1,
+                provenance_scope="stream",
+            )
+        )
+        + b"\n"
+    )
+    parsed_uni = c3.read_jsonl_export(uni_jsonl)
+    assert len(parsed_uni) == 1
+    res_uni = c3_capture.read_capture(
+        _split_jsonl_bytes(uni_jsonl),
+        {
+            "entries": [_registry_entry_for(uni_bundle, question_id="Q-UNI")],
+            "bundle_metadata": {
+                uni_bundle["verification_id"]: _meta_for(uni_bundle, uni_answer)
+            },
+        },
+    )
+    assert len(res_uni.samples) == 1
+    assert res_uni.samples[0].digest_verified is True
+    assert res_uni.samples[0].claims[0]["text"] == uni_claim_text
+    assert res_uni.samples[0].evidence[0]["snippet"] == "Snip\u2028\u2029\u0085 <ok> & x/y"
+
+    # 3. Raw EvidenceBundle with inventory_status='not_collected' must be
+    # quarantined as invalid_format (never misclassified as empty/sample).
+    bad_raw_nc = _make_bundle(
+        answer_text="Uncollected text.",
+        answer_identity={"kind": "non_v2", "answer_id": "ans-raw-nc"},
+        verification_id="ver-raw-nc",
+        inventory_status="not_collected",
+        verification_status="not_requested",
+    )
+    res_nc = c3_capture.read_capture(
+        [_canon_bytes(bad_raw_nc)],
+        {"entries": [_registry_entry_for(bad_raw_nc, question_id="Q-NC")]},
+    )
+    assert res_nc.samples == ()
+    assert res_nc.unverified == ()
+    assert any(c.reason_code == "invalid_format" for c in res_nc.conflicts)
+    assert len(res_nc.unmatched) == 1
+
+    # 4. Standalone JSONL lines with invalid provenance_scope must be quarantined
+    # rather than silently dropped.
+    bad_scope_lines = []
+    for raw_ln in stream_lines:
+        obj = json.loads(raw_ln.decode("utf-8"))
+        obj["provenance_scope"] = "bogus_scope"
+        bad_scope_lines.append(_canon_bytes(obj))
+    res_bad_scope = c3_capture.read_capture(
+        bad_scope_lines,
+        {"entries": [_registry_entry_for(s4, question_id="Q-S4")]},
+    )
+    assert res_bad_scope.samples == ()
+    assert any(
+        c.reason_code == "invalid_format" and "provenance_scope" in c.detail
+        for c in res_bad_scope.conflicts
+    )
+    assert len(res_bad_scope.unmatched) == 1
+
+    # 5. Raw bundle disagreeing with locked registry.bundle_metadata on
+    # scope_summary or material_summary must quarantine as digest_mismatch.
+    meta_bad_scope = _meta_for(s4)
+    meta_bad_scope["scope_summary"] = "Different locked scope summary."
+    res_meta_scope = c3_capture.read_capture(
+        [_canon_bytes(s4)],
+        {
+            "entries": [_registry_entry_for(s4, question_id="Q-S4")],
+            "bundle_metadata": {s4["verification_id"]: meta_bad_scope},
+        },
+    )
+    assert res_meta_scope.samples == ()
+    assert any(c.reason_code == "digest_mismatch" for c in res_meta_scope.conflicts)
+
+    meta_bad_mat = _meta_for(s4)
+    meta_bad_mat["material_summary"] = []
+    res_meta_mat = c3_capture.read_capture(
+        [_canon_bytes(s4)],
+        {
+            "entries": [_registry_entry_for(s4, question_id="Q-S4")],
+            "bundle_metadata": {s4["verification_id"]: meta_bad_mat},
+        },
+    )
+    assert res_meta_mat.samples == ()
+    assert any(c.reason_code == "digest_mismatch" for c in res_meta_mat.conflicts)
+
+    # 6. Cross-entry rebound_from collisions with another entry's primary_key
+    # or v2 stream_key must raise identifier_conflict.
+    entry_a = {
+        "question_id": "Q-A",
+        "condition": "c1",
+        "replicate_id": "r1",
+        "answer_identity": {
+            "kind": "v2",
+            "execution_id": "exec-A",
+            "message_id": "msg-A",
+        },
+        "primary_revision": 2,
+        "rebound_from": [
+            {
+                "kind": "v2",
+                "execution_id": "exec-B",
+                "message_id": "msg-B",
+                "output_revision": 2,
+                "reason": "citation_renumber",
+            }
+        ],
+    }
+    entry_b = {
+        "question_id": "Q-B",
+        "condition": "c1",
+        "replicate_id": "r1",
+        "answer_identity": {
+            "kind": "v2",
+            "execution_id": "exec-B",
+            "message_id": "msg-B",
+        },
+        "primary_revision": 2,
+    }
+    with pytest.raises(c3.C3ContractError) as exc_primary:
+        c3_capture.read_capture([], {"entries": [entry_a, entry_b]})
+    assert exc_primary.value.reason_code == "identifier_conflict"
+
+    entry_a_stream = copy.deepcopy(entry_a)
+    entry_a_stream["rebound_from"][0]["output_revision"] = 1
+    with pytest.raises(c3.C3ContractError) as exc_stream:
+        c3_capture.read_capture([], {"entries": [entry_a_stream, entry_b]})
+    assert exc_stream.value.reason_code == "identifier_conflict"
+
+    # 7. Crafted huge record_seq (10**9) must quarantine immediately without OOM.
+    huge_seq_lines = _bundle_to_jsonl_lines(
+        s4, batch_id="batch-huge", record_seq=10**9, provenance_scope="stream"
+    )
+    res_huge = c3_capture.read_capture(
+        huge_seq_lines,
+        {"entries": [_registry_entry_for(s4, question_id="Q-S4")]},
+    )
+    assert any(
+        c.reason_code == "truncated_group" and "1-999999999" in c.detail
+        for c in res_huge.conflicts
+    )
 

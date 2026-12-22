@@ -632,6 +632,34 @@ def _parse_registry(registry: Mapping[str, Any]) -> _Registry:
             by_rebind_key[target.identity_key] = (reg_entry, target)
         entries.append(reg_entry)
 
+    for rebind_key, (owner_entry, _) in by_rebind_key.items():
+        if rebind_key in by_primary_key:
+            raise c3.C3ContractError(
+                c3.REASON_IDENTIFIER_CONFLICT,
+                "registry.entries",
+                (
+                    f"rebound_from identity {rebind_key} on slot "
+                    f"{owner_entry.slot_key} collides with a primary identity"
+                ),
+            )
+        if rebind_key[0] == "v2":
+            rb_stream: StreamKey = (
+                rebind_key[0],
+                rebind_key[1],
+                rebind_key[2],
+            )
+            stream_owner = by_stream_key.get(rb_stream)
+            if stream_owner is not None and stream_owner is not owner_entry:
+                raise c3.C3ContractError(
+                    c3.REASON_IDENTIFIER_CONFLICT,
+                    "registry.entries",
+                    (
+                        f"rebound_from stream {rb_stream} on slot "
+                        f"{owner_entry.slot_key} collides with stream on slot "
+                        f"{stream_owner.slot_key}"
+                    ),
+                )
+
     bundle_meta: dict[str, _BundleMeta] = {}
     raw_meta = top.get("bundle_metadata", {})
     if not isinstance(raw_meta, Mapping):
@@ -782,23 +810,58 @@ def _parse_raw_bundle(
             ),
         )
     ver_id = bundle["verification_id"]
+    if bundle["inventory_status"] == "not_collected":
+        return (
+            None,
+            QuarantinedRecord(
+                reason_code=c3.REASON_INVALID_FORMAT,
+                detail=(
+                    f"line[{line_idx}]: collected EvidenceBundle forbids "
+                    "inventory_status='not_collected'"
+                ),
+                provenance_scope="raw_bundle",
+                record_id=ver_id,
+                answer_identity=dict(bundle["answer_identity"]),
+                raw_digest=audit_common.sha256_bytes(raw_line),
+            ),
+        )
+    canon_sha = audit_common.canonical_json_digest(bundle)
     meta = meta_map.get(ver_id)
-    if meta is not None and meta.answer_text is not None:
-        try:
-            c3.read_bundle(raw_line, answer_text=meta.answer_text)
-        except c3.C3ContractError as exc:
+    if meta is not None:
+        if (
+            bundle["scope_summary"] != meta.scope_summary
+            or audit_common.canonical_json_bytes(bundle["material_summary"])
+            != audit_common.canonical_json_bytes(meta.material_summary)
+        ):
             return (
                 None,
                 QuarantinedRecord(
-                    reason_code=exc.reason_code,
-                    detail=f"line[{line_idx}]: {exc}",
+                    reason_code="digest_mismatch",
+                    detail=(
+                        f"line[{line_idx}]: raw bundle metadata disagrees "
+                        "with locked registry.bundle_metadata"
+                    ),
                     provenance_scope="raw_bundle",
                     record_id=ver_id,
                     answer_identity=dict(bundle["answer_identity"]),
-                    raw_digest=audit_common.sha256_bytes(raw_line),
+                    raw_digest=canon_sha,
                 ),
             )
-    canon_sha = audit_common.canonical_json_digest(bundle)
+        if meta.answer_text is not None:
+            try:
+                c3.read_bundle(raw_line, answer_text=meta.answer_text)
+            except c3.C3ContractError as exc:
+                return (
+                    None,
+                    QuarantinedRecord(
+                        reason_code=exc.reason_code,
+                        detail=f"line[{line_idx}]: {exc}",
+                        provenance_scope="raw_bundle",
+                        record_id=ver_id,
+                        answer_identity=dict(bundle["answer_identity"]),
+                        raw_digest=audit_common.sha256_bytes(raw_line),
+                    ),
+                )
     state = (
         "empty"
         if bundle["claim_count"] == 0 and bundle["row_count"] == 0
@@ -921,7 +984,6 @@ def _validate_jsonl_group(
     items: list[tuple[int, dict[str, Any]]],
     *,
     meta_map: Mapping[str, _BundleMeta],
-    raw_meta_by_ver: Mapping[str, _BundleMeta],
 ) -> tuple[_ParsedRecord | None, QuarantinedRecord | None]:
     batch_id, rec_seq, scope = group_key
     rec_label = f"{batch_id}:rec:{rec_seq}"
@@ -1050,7 +1112,7 @@ def _validate_jsonl_group(
 
     if state in ("present", "empty"):
         assert ver_id is not None
-        meta = meta_map.get(ver_id) or raw_meta_by_ver.get(ver_id)
+        meta = meta_map.get(ver_id)
         if meta is not None:
             rebuilt = _build_full_bundle_dict(
                 header=header, claims=claims, evidence=evidence, meta=meta
@@ -1211,8 +1273,20 @@ def _ingest_lines(
             if valid_batch and valid_rec:
                 rec_seqs_by_batch[batch_id].add(rec_seq)
                 if not valid_scope:
-                    tainted_batch_recs[(batch_id, rec_seq)] = (
-                        f"line[{line_idx}]: invalid provenance_scope {scope!r}"
+                    msg = f"line[{line_idx}]: invalid provenance_scope {scope!r}"
+                    tainted_batch_recs[(batch_id, rec_seq)] = msg
+                    conflicts.append(
+                        QuarantinedRecord(
+                            reason_code=c3.REASON_INVALID_FORMAT,
+                            detail=msg,
+                            provenance_scope=(
+                                scope if isinstance(scope, str) else None
+                            ),
+                            batch_id=batch_id,
+                            record_id=str(
+                                obj.get("verification_id") or f"line:{line_idx}"
+                            ),
+                        )
                     )
                     continue
                 scopes_by_batch_rec[(batch_id, rec_seq)].add(scope)
@@ -1259,52 +1333,33 @@ def _ingest_lines(
                 )
             )
 
-    raw_meta_candidates: dict[str, list[_BundleMeta]] = defaultdict(list)
-    for rec in parsed:
-        if (
-            rec.provenance_scope == "raw_bundle"
-            and rec.verification_id is not None
-            and rec.scope_summary is not None
-            and rec.material_summary is not None
-        ):
-            raw_meta_candidates[rec.verification_id].append(
-                _BundleMeta(
-                    scope_summary=rec.scope_summary,
-                    material_summary=list(rec.material_summary),
-                    answer_text=(
-                        None
-                        if rec.verification_id not in meta_map
-                        else meta_map[rec.verification_id].answer_text
-                    ),
-                )
-            )
-    raw_meta_by_ver: dict[str, _BundleMeta] = {}
-    for ver_id, metas in raw_meta_candidates.items():
-        digests = {
-            audit_common.canonical_json_digest(
-                {
-                    "material_summary": m.material_summary,
-                    "scope_summary": m.scope_summary,
-                }
-            )
-            for m in metas
-        }
-        if len(digests) == 1:
-            raw_meta_by_ver[ver_id] = metas[0]
-
     for batch_id, seqs in sorted(rec_seqs_by_batch.items()):
-        max_seq = max(seqs)
-        missing = sorted(set(range(1, max_seq + 1)) - seqs)
-        if missing:
+        gap_ranges: list[str] = []
+        expected = 1
+        for seq in sorted(seqs):
+            if seq > expected:
+                start, end = expected, seq - 1
+                gap_ranges.append(
+                    str(start) if start == end else f"{start}-{end}"
+                )
+            expected = seq + 1
+        if gap_ranges:
+            preview = gap_ranges[:5]
+            suffix = (
+                f", ... (+{len(gap_ranges) - 5} more)"
+                if len(gap_ranges) > 5
+                else ""
+            )
+            summary = ", ".join(preview) + suffix
             conflicts.append(
                 QuarantinedRecord(
                     reason_code="truncated_group",
                     detail=(
                         f"batch {batch_id}: non-contiguous record_seq, "
-                        f"missing {missing}"
+                        f"missing {summary}"
                     ),
                     batch_id=batch_id,
-                    record_id=f"{batch_id}:missing:{missing}",
+                    record_id=f"{batch_id}:missing:{gap_ranges[0]}",
                 )
             )
 
@@ -1343,7 +1398,6 @@ def _ingest_lines(
             group_key,
             items,
             meta_map=meta_map,
-            raw_meta_by_ver=raw_meta_by_ver,
         )
         if rec is not None:
             parsed.append(rec)
@@ -1431,7 +1485,56 @@ def _deduplicate_records(
         bundle_digests = {
             c.reconstructed_digest for c in copies if c.digest_verified
         }
-        if len(body_digests) > 1 or len(content_shas) > 1 or len(bundle_digests) > 1:
+        meta_conflict = False
+        raw_metas = [
+            c
+            for c in copies
+            if c.scope_summary is not None and c.material_summary is not None
+        ]
+        if raw_metas:
+            ref_raw = raw_metas[0]
+            assert ref_raw.scope_summary is not None
+            assert ref_raw.material_summary is not None
+            ref_meta = _BundleMeta(
+                scope_summary=ref_raw.scope_summary,
+                material_summary=list(ref_raw.material_summary),
+                answer_text=None,
+            )
+            for copy_rec in copies:
+                if (
+                    copy_rec.bundle_state in ("present", "empty")
+                    and not copy_rec.digest_verified
+                ):
+                    rebuilt = _build_full_bundle_dict(
+                        header={
+                            "answer_identity": copy_rec.answer_identity,
+                            "verification_id": copy_rec.verification_id,
+                            "record_kind": copy_rec.record_kind,
+                            "parent_verification_id": (
+                                copy_rec.parent_verification_id
+                            ),
+                            "inventory_status": copy_rec.inventory_status,
+                            "verification_status": copy_rec.verification_status,
+                            "incomplete_reason": copy_rec.incomplete_reason,
+                            "claim_count": copy_rec.claim_count,
+                            "row_count": copy_rec.row_count,
+                        },
+                        claims=copy_rec.claims,
+                        evidence=copy_rec.evidence,
+                        meta=ref_meta,
+                    )
+                    if (
+                        audit_common.canonical_json_digest(rebuilt)
+                        != copy_rec.content_sha256
+                    ):
+                        meta_conflict = True
+                        break
+        if (
+            len(body_digests) > 1
+            or len(content_shas) > 1
+            or len(bundle_digests) > 1
+            or meta_conflict
+        ):
             _quarantine_indices(
                 indices,
                 f"conflicting duplicate copies for logical record {logical_key}",

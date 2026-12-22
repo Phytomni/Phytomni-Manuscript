@@ -1622,9 +1622,13 @@ def read_jsonl_export(raw: bytes) -> list[dict[str, Any]]:
         text = data.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise _fail("root", "invalid UTF-8") from exc
-    raw_lines = text.splitlines()
-    if not raw_lines:
+    if not text:
         raise _fail("root", "empty JSONL export")
+    trimmed = text[:-1] if text.endswith("\n") else text
+    raw_lines = [
+        line[:-1] if line.endswith("\r") else line
+        for line in trimmed.split("\n")
+    ]
     parsed_lines = [
         _parse_export_line(
             parse_strict_json(
