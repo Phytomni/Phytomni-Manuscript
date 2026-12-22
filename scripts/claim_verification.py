@@ -33,10 +33,14 @@ from scripts.audit_common import (
     write_provenance,
     write_tsv,
 )
+from scripts.c3_capture import CaptureResult, read_capture
+from scripts.c3_contract import SCHEMA_VERSION as C3_SCHEMA_VERSION
+from scripts.c3_contract import parse_strict_json
 
 
 SCHEMA_VERSION = 1
 RULE_VERSION = "claim-verification-v1"
+C3_RULE_VERSION = "claim-verification-c3-v2"
 VERIFICATION_DIMENSIONS: tuple[str, ...] = (
     "source_traceable",
     "source_supported",
@@ -1001,6 +1005,77 @@ def run_verification_pipeline(
     return written
 
 
+def read_c3_capture(
+    lines: Iterable[bytes],
+    registry: Mapping[str, Any],
+) -> CaptureResult:
+    """Reconstruct and pair C3 v2 capture records without legacy v1 aliases."""
+    return read_capture(lines, registry)
+
+
+def run_c3_capture_pipeline(
+    *,
+    capture_input: Path,
+    registry_json: Path,
+    output_dir: Path,
+) -> dict[str, Path]:
+    """Run independent C3 v2 capture reconstruction into an isolated dir."""
+    isolated_dir = ensure_isolated_output_dir(
+        output_dir,
+        topic="claim-verification",
+        input_paths=[capture_input, registry_json],
+    )
+    registry = parse_strict_json(
+        registry_json.read_bytes(), field_path="registry"
+    )
+    if not isinstance(registry, Mapping):
+        raise ValueError("C3 v2 registry JSON must be an object.")
+
+    if capture_input.suffix.lower() == ".json":
+        result = read_c3_capture([capture_input.read_bytes()], registry)
+    else:
+        with capture_input.open("rb") as handle:
+            result = read_c3_capture(handle, registry)
+
+    payload = result.to_dict()
+    encoded = canonical_json_bytes(payload) + b"\n"
+    result_path = isolated_dir / "c3_capture_result.json"
+    result_path.write_bytes(encoded)
+    result_sha = sha256_bytes(encoded)
+
+    denoms = payload["denominators"]
+    prov_path = isolated_dir / "c3_capture_provenance.json"
+    write_provenance(
+        prov_path,
+        schema_version=C3_SCHEMA_VERSION,
+        rule_version=C3_RULE_VERSION,
+        mode="c3_capture",
+        source_sha256={
+            "capture_input": capture_input,
+            "registry_json": registry_json,
+        },
+        outputs={"c3_capture_result.json": result_sha},
+        denominators={
+            "primary_samples": denoms["primary_samples"],
+            "unverified": denoms["unverified"],
+            "supplements": denoms["supplements"],
+            "rechecks": denoms["rechecks"],
+            "archived": denoms["archived"],
+        },
+        exclusions={
+            "unknown": denoms["unknown"],
+            "conflicts": denoms["conflicts"],
+            "rejected_supplements": denoms["rejected_supplements"],
+            "unmatched": denoms["unmatched"],
+        },
+    )
+    return {
+        "output_dir": isolated_dir,
+        "capture_result": result_path,
+        "provenance": prov_path,
+    }
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
@@ -1010,7 +1085,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument("--claims-json", required=True, type=Path, help="Input JSON file containing claims and optional model_labels.")
+    parser.add_argument(
+        "--mode",
+        default="legacy_v1",
+        choices=("legacy_v1", "c3_v2"),
+        help="Execution mode: legacy_v1 batch pipeline or independent c3_v2 capture.",
+    )
+    parser.add_argument("--claims-json", default=None, type=Path, help="Input JSON file containing legacy v1 claims and optional model_labels.")
+    parser.add_argument("--capture-input", default=None, type=Path, help="Input C3 v2 JSONL export or raw authorized JSON bundle file.")
+    parser.add_argument("--registry-json", default=None, type=Path, help="Locked C3 v2 capture registry JSON file.")
     parser.add_argument("--output-dir", required=True, type=Path, help="Isolated output directory under local_exports/claim-verification/ or outside repo.")
     parser.add_argument("--gene-categories", default=None, type=Path, help="Optional gene_categories.tsv for well_studied/uncharacterized stratification.")
     parser.add_argument("--crosswalk-path", default=None, type=Path, help="Optional out-of-repo path for exclusive private blind crosswalk.")
@@ -1021,6 +1104,33 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.mode == "c3_v2":
+        if (
+            args.claims_json is not None
+            or args.gene_categories is not None
+            or args.crosswalk_path is not None
+        ):
+            parser.error(
+                "legacy v1 flags (--claims-json, --gene-categories, --crosswalk-path) "
+                "cannot be combined with --mode c3_v2"
+            )
+        if args.capture_input is None or args.registry_json is None:
+            parser.error(
+                "--mode c3_v2 requires both --capture-input and --registry-json"
+            )
+        run_c3_capture_pipeline(
+            capture_input=args.capture_input,
+            registry_json=args.registry_json,
+            output_dir=args.output_dir,
+        )
+        return 0
+
+    if args.capture_input is not None or args.registry_json is not None:
+        parser.error(
+            "--capture-input and --registry-json require --mode c3_v2"
+        )
+    if args.claims_json is None:
+        parser.error("--claims-json is required in legacy_v1 mode")
     run_verification_pipeline(
         claims_json=args.claims_json,
         output_dir=args.output_dir,
