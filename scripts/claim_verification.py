@@ -33,6 +33,21 @@ from scripts.audit_common import (
     write_provenance,
     write_tsv,
 )
+from scripts.c3_blind import (
+    Adjudications,
+    BlindPackage,
+    ContextReader,
+    DocVersionRef,
+    ReviewerProfile,
+    RoundLock,
+    SeatAssignment,
+    build_original_sheet,
+    load_context_reader_from_json,
+    load_reviewer_config_from_json,
+    open_fact_round,
+    read_round_lock,
+    unblind_locked,
+)
 from scripts.c3_capture import CaptureResult, read_capture
 from scripts.c3_contract import SCHEMA_VERSION as C3_SCHEMA_VERSION
 from scripts.c3_contract import parse_strict_json
@@ -1013,6 +1028,104 @@ def read_c3_capture(
     return read_capture(lines, registry)
 
 
+def _load_c3_capture_from_paths(
+    capture_input: Path, registry_json: Path
+) -> CaptureResult:
+    registry = parse_strict_json(
+        registry_json.read_bytes(), field_path="registry"
+    )
+    if not isinstance(registry, Mapping):
+        raise ValueError("C3 v2 registry JSON must be an object.")
+    if capture_input.suffix.lower() == ".json":
+        return read_c3_capture([capture_input.read_bytes()], registry)
+    with capture_input.open("rb") as handle:
+        return read_c3_capture(handle, registry)
+
+
+def build_c3_original_sheet(
+    capture: CaptureResult,
+    *,
+    output_dir: Path,
+    secret_mapping_path: Path,
+    assignments: Mapping[str, SeatAssignment] | None = None,
+    default_seats: SeatAssignment | None = None,
+    reviewer_pool: Sequence[ReviewerProfile] | None = None,
+    reviewer_profiles: Sequence[ReviewerProfile] | None = None,
+    context_reader: ContextReader | None = None,
+    require_private_parent: bool = True,
+) -> BlindPackage:
+    """Build isolated C3 v2 Round 1 blind package with external mapping."""
+    return build_original_sheet(
+        capture,
+        output_dir=output_dir,
+        secret_mapping_path=secret_mapping_path,
+        assignments=assignments,
+        default_seats=default_seats,
+        reviewer_pool=reviewer_pool,
+        reviewer_profiles=reviewer_profiles,
+        context_reader=context_reader,
+        require_private_parent=require_private_parent,
+    )
+
+
+def open_c3_fact_round(
+    lock: RoundLock,
+    capture: CaptureResult,
+    *,
+    round1_mapping_path: Path,
+    round1_sheet_path: Path,
+    output_dir: Path,
+    secret_mapping_path: Path,
+    assignments: Mapping[str, SeatAssignment] | None = None,
+    default_seats: SeatAssignment | None = None,
+    reviewer_pool: Sequence[ReviewerProfile] | None = None,
+    reviewer_profiles: Sequence[ReviewerProfile] | None = None,
+    disallowed_versions: frozenset[DocVersionRef] = frozenset(),
+    context_reader: ContextReader | None = None,
+    require_private_parent: bool = True,
+    require_private_permissions: bool = True,
+) -> BlindPackage:
+    """Verify Round 1 lock and open isolated C3 v2 Round 2 blind package."""
+    return open_fact_round(
+        lock,
+        capture,
+        round1_mapping_path=round1_mapping_path,
+        round1_sheet_path=round1_sheet_path,
+        output_dir=output_dir,
+        secret_mapping_path=secret_mapping_path,
+        assignments=assignments,
+        default_seats=default_seats,
+        reviewer_pool=reviewer_pool,
+        reviewer_profiles=reviewer_profiles,
+        disallowed_versions=disallowed_versions,
+        context_reader=context_reader,
+        require_private_parent=require_private_parent,
+        require_private_permissions=require_private_permissions,
+    )
+
+
+def unblind_c3_locked(
+    first: RoundLock,
+    second: RoundLock,
+    *,
+    round1_mapping_path: Path,
+    round2_mapping_path: Path,
+    round1_sheet_path: Path | None = None,
+    round2_sheet_path: Path | None = None,
+    require_private_permissions: bool = True,
+) -> Adjudications:
+    """Unblind C3 v2 adjudications only after both rounds are sealed."""
+    return unblind_locked(
+        first,
+        second,
+        round1_mapping_path=round1_mapping_path,
+        round2_mapping_path=round2_mapping_path,
+        round1_sheet_path=round1_sheet_path,
+        round2_sheet_path=round2_sheet_path,
+        require_private_permissions=require_private_permissions,
+    )
+
+
 def run_c3_capture_pipeline(
     *,
     capture_input: Path,
@@ -1025,17 +1138,7 @@ def run_c3_capture_pipeline(
         topic="claim-verification",
         input_paths=[capture_input, registry_json],
     )
-    registry = parse_strict_json(
-        registry_json.read_bytes(), field_path="registry"
-    )
-    if not isinstance(registry, Mapping):
-        raise ValueError("C3 v2 registry JSON must be an object.")
-
-    if capture_input.suffix.lower() == ".json":
-        result = read_c3_capture([capture_input.read_bytes()], registry)
-    else:
-        with capture_input.open("rb") as handle:
-            result = read_c3_capture(handle, registry)
+    result = _load_c3_capture_from_paths(capture_input, registry_json)
 
     payload = result.to_dict()
     encoded = canonical_json_bytes(payload) + b"\n"
@@ -1076,6 +1179,183 @@ def run_c3_capture_pipeline(
     }
 
 
+def run_c3_blind_round1_pipeline(
+    *,
+    capture_input: Path,
+    registry_json: Path,
+    reviewer_config_json: Path,
+    secret_mapping_path: Path,
+    output_dir: Path,
+    context_store_json: Path | None = None,
+    require_private_parent: bool = True,
+) -> dict[str, Any]:
+    """Run C3 v2 Round 1 blind export into an isolated directory."""
+    capture = _load_c3_capture_from_paths(capture_input, registry_json)
+    cfg = load_reviewer_config_from_json(reviewer_config_json)
+    reader = (
+        None
+        if context_store_json is None
+        else load_context_reader_from_json(context_store_json)
+    )
+    pkg = build_c3_original_sheet(
+        capture,
+        output_dir=output_dir,
+        secret_mapping_path=secret_mapping_path,
+        assignments=cfg["assignments"],
+        default_seats=cfg["default_seats"],
+        reviewer_pool=cfg["reviewer_pool"],
+        reviewer_profiles=cfg["reviewer_profiles"],
+        context_reader=reader,
+        require_private_parent=require_private_parent,
+    )
+    sources: dict[str, Path | str] = {
+        "capture_input": capture_input,
+        "registry_json": registry_json,
+        "reviewer_config_json": reviewer_config_json,
+    }
+    if context_store_json is not None:
+        sources["context_store_json"] = context_store_json
+    prov_path = output_dir / "c3_round1_provenance.json"
+    write_provenance(
+        prov_path,
+        schema_version=C3_SCHEMA_VERSION,
+        rule_version=C3_RULE_VERSION,
+        mode="c3_blind_round1",
+        source_sha256=sources,
+        outputs={
+            "round1_sheet_json": pkg.sheet_digest,
+            "round1_mapping": pkg.mapping_digest,
+        },
+        denominators={"items": pkg.item_count, "units": pkg.unit_count},
+    )
+    return {"package": pkg, "provenance": prov_path}
+
+
+def run_c3_open_round2_pipeline(
+    *,
+    capture_input: Path,
+    registry_json: Path,
+    round1_lock_path: Path,
+    round1_mapping_path: Path,
+    round1_sheet_path: Path,
+    reviewer_config_json: Path,
+    secret_mapping_path: Path,
+    output_dir: Path,
+    context_store_json: Path | None = None,
+    require_private_parent: bool = True,
+    require_private_permissions: bool = True,
+) -> dict[str, Any]:
+    """Verify Round 1 lock and export isolated C3 v2 Round 2 blind sheets."""
+    capture = _load_c3_capture_from_paths(capture_input, registry_json)
+    lock1 = read_round_lock(
+        round1_lock_path,
+        require_private_permissions=require_private_permissions,
+    )
+    cfg = load_reviewer_config_from_json(reviewer_config_json)
+    reader = (
+        None
+        if context_store_json is None
+        else load_context_reader_from_json(context_store_json)
+    )
+    pkg = open_c3_fact_round(
+        lock1,
+        capture,
+        round1_mapping_path=round1_mapping_path,
+        round1_sheet_path=round1_sheet_path,
+        output_dir=output_dir,
+        secret_mapping_path=secret_mapping_path,
+        assignments=cfg["assignments"],
+        default_seats=cfg["default_seats"],
+        reviewer_pool=cfg["reviewer_pool"],
+        reviewer_profiles=cfg["reviewer_profiles"],
+        disallowed_versions=cfg["disallowed_versions"],
+        context_reader=reader,
+        require_private_parent=require_private_parent,
+        require_private_permissions=require_private_permissions,
+    )
+    sources: dict[str, Path | str] = {
+        "capture_input": capture_input,
+        "registry_json": registry_json,
+        "reviewer_config_json": reviewer_config_json,
+        "round1_lock": lock1.lock_digest,
+    }
+    if context_store_json is not None:
+        sources["context_store_json"] = context_store_json
+    prov_path = output_dir / "c3_round2_provenance.json"
+    write_provenance(
+        prov_path,
+        schema_version=C3_SCHEMA_VERSION,
+        rule_version=C3_RULE_VERSION,
+        mode="c3_open_round2",
+        source_sha256=sources,
+        outputs={
+            "round2_sheet_json": pkg.sheet_digest,
+            "round2_mapping": pkg.mapping_digest,
+        },
+        denominators={"items": pkg.item_count, "units": pkg.unit_count},
+    )
+    return {"package": pkg, "provenance": prov_path}
+
+
+def run_c3_unblind_pipeline(
+    *,
+    round1_lock_path: Path,
+    round1_mapping_path: Path,
+    round2_lock_path: Path,
+    round2_mapping_path: Path,
+    output_dir: Path,
+    round1_sheet_path: Path | None = None,
+    round2_sheet_path: Path | None = None,
+    require_private_permissions: bool = True,
+) -> dict[str, Path]:
+    """Unblind locked C3 v2 rounds into an isolated output directory."""
+    lock1 = read_round_lock(
+        round1_lock_path,
+        require_private_permissions=require_private_permissions,
+    )
+    lock2 = read_round_lock(
+        round2_lock_path,
+        require_private_permissions=require_private_permissions,
+    )
+    adj = unblind_c3_locked(
+        lock1,
+        lock2,
+        round1_mapping_path=round1_mapping_path,
+        round2_mapping_path=round2_mapping_path,
+        round1_sheet_path=round1_sheet_path,
+        round2_sheet_path=round2_sheet_path,
+        require_private_permissions=require_private_permissions,
+    )
+    isolated_dir = ensure_isolated_output_dir(
+        output_dir,
+        topic="claim-verification",
+    )
+    encoded = canonical_json_bytes(adj.to_dict()) + b"\n"
+    adj_path = isolated_dir / "adjudications.json"
+    adj_path.write_bytes(encoded)
+    adj_sha = sha256_bytes(encoded)
+    prov_path = isolated_dir / "c3_unblind_provenance.json"
+    write_provenance(
+        prov_path,
+        schema_version=C3_SCHEMA_VERSION,
+        rule_version=C3_RULE_VERSION,
+        mode="c3_unblind",
+        source_sha256={
+            "round1_lock": lock1.lock_digest,
+            "round2_lock": lock2.lock_digest,
+            "round1_mapping": lock1.mapping_digest,
+            "round2_mapping": lock2.mapping_digest,
+        },
+        outputs={"adjudications.json": adj_sha},
+        denominators=adj.denominators,
+    )
+    return {
+        "output_dir": isolated_dir,
+        "adjudications": adj_path,
+        "provenance": prov_path,
+    }
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
@@ -1089,15 +1369,30 @@ def build_parser() -> argparse.ArgumentParser:
         "--mode",
         default="legacy_v1",
         choices=("legacy_v1", "c3_v2"),
-        help="Execution mode: legacy_v1 batch pipeline or independent c3_v2 capture.",
+        help="Execution mode: legacy_v1 batch pipeline or independent c3_v2 workflow.",
+    )
+    parser.add_argument(
+        "--c3-action",
+        default=None,
+        choices=("capture", "blind_round1", "open_round2", "unblind"),
+        help="C3 v2 action (requires --mode c3_v2; defaults to capture).",
     )
     parser.add_argument("--claims-json", default=None, type=Path, help="Input JSON file containing legacy v1 claims and optional model_labels.")
     parser.add_argument("--capture-input", default=None, type=Path, help="Input C3 v2 JSONL export or raw authorized JSON bundle file.")
     parser.add_argument("--registry-json", default=None, type=Path, help="Locked C3 v2 capture registry JSON file.")
+    parser.add_argument("--reviewer-config-json", default=None, type=Path, help="C3 v2 reviewer seat assignment/profile config JSON.")
+    parser.add_argument("--context-store-json", default=None, type=Path, help="Optional authorized full-context JSON store for C3 v2 blinding.")
+    parser.add_argument("--secret-mapping-path", default=None, type=Path, help="Out-of-repo private path for new C3 v2 blind mapping JSON.")
+    parser.add_argument("--round1-lock-path", default=None, type=Path, help="Out-of-repo private Round 1 lock JSON file.")
+    parser.add_argument("--round2-lock-path", default=None, type=Path, help="Out-of-repo private Round 2 lock JSON file.")
+    parser.add_argument("--round1-mapping-path", default=None, type=Path, help="Out-of-repo private Round 1 secret mapping JSON file.")
+    parser.add_argument("--round2-mapping-path", default=None, type=Path, help="Out-of-repo private Round 2 secret mapping JSON file.")
+    parser.add_argument("--round1-sheet-path", default=None, type=Path, help="Round 1 blind sheet.json path for lock verification.")
+    parser.add_argument("--round2-sheet-path", default=None, type=Path, help="Round 2 blind sheet.json path for lock verification.")
     parser.add_argument("--output-dir", required=True, type=Path, help="Isolated output directory under local_exports/claim-verification/ or outside repo.")
     parser.add_argument("--gene-categories", default=None, type=Path, help="Optional gene_categories.tsv for well_studied/uncharacterized stratification.")
     parser.add_argument("--crosswalk-path", default=None, type=Path, help="Optional out-of-repo path for exclusive private blind crosswalk.")
-    parser.add_argument("--seed", default=20260714, type=int, help="Deterministic seed for blind sheet shuffling.")
+    parser.add_argument("--seed", default=20260714, type=int, help="Deterministic seed for legacy v1 blind sheet shuffling.")
     return parser
 
 
@@ -1114,21 +1409,102 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "legacy v1 flags (--claims-json, --gene-categories, --crosswalk-path) "
                 "cannot be combined with --mode c3_v2"
             )
-        if args.capture_input is None or args.registry_json is None:
-            parser.error(
-                "--mode c3_v2 requires both --capture-input and --registry-json"
+        action = args.c3_action or "capture"
+        if action == "capture":
+            if args.capture_input is None or args.registry_json is None:
+                parser.error(
+                    "--mode c3_v2 requires both --capture-input and --registry-json"
+                )
+            run_c3_capture_pipeline(
+                capture_input=args.capture_input,
+                registry_json=args.registry_json,
+                output_dir=args.output_dir,
             )
-        run_c3_capture_pipeline(
-            capture_input=args.capture_input,
-            registry_json=args.registry_json,
+            return 0
+        if action == "blind_round1":
+            if (
+                args.capture_input is None
+                or args.registry_json is None
+                or args.reviewer_config_json is None
+                or args.secret_mapping_path is None
+            ):
+                parser.error(
+                    "--c3-action blind_round1 requires --capture-input, "
+                    "--registry-json, --reviewer-config-json, and --secret-mapping-path"
+                )
+            run_c3_blind_round1_pipeline(
+                capture_input=args.capture_input,
+                registry_json=args.registry_json,
+                reviewer_config_json=args.reviewer_config_json,
+                secret_mapping_path=args.secret_mapping_path,
+                output_dir=args.output_dir,
+                context_store_json=args.context_store_json,
+            )
+            return 0
+        if action == "open_round2":
+            if (
+                args.capture_input is None
+                or args.registry_json is None
+                or args.round1_lock_path is None
+                or args.round1_mapping_path is None
+                or args.round1_sheet_path is None
+                or args.reviewer_config_json is None
+                or args.secret_mapping_path is None
+            ):
+                parser.error(
+                    "--c3-action open_round2 requires --capture-input, --registry-json, "
+                    "--round1-lock-path, --round1-mapping-path, --round1-sheet-path, "
+                    "--reviewer-config-json, and --secret-mapping-path"
+                )
+            run_c3_open_round2_pipeline(
+                capture_input=args.capture_input,
+                registry_json=args.registry_json,
+                round1_lock_path=args.round1_lock_path,
+                round1_mapping_path=args.round1_mapping_path,
+                round1_sheet_path=args.round1_sheet_path,
+                reviewer_config_json=args.reviewer_config_json,
+                secret_mapping_path=args.secret_mapping_path,
+                output_dir=args.output_dir,
+                context_store_json=args.context_store_json,
+            )
+            return 0
+        if (
+            args.round1_lock_path is None
+            or args.round1_mapping_path is None
+            or args.round2_lock_path is None
+            or args.round2_mapping_path is None
+        ):
+            parser.error(
+                "--c3-action unblind requires --round1-lock-path, --round1-mapping-path, "
+                "--round2-lock-path, and --round2-mapping-path"
+            )
+        run_c3_unblind_pipeline(
+            round1_lock_path=args.round1_lock_path,
+            round1_mapping_path=args.round1_mapping_path,
+            round2_lock_path=args.round2_lock_path,
+            round2_mapping_path=args.round2_mapping_path,
+            round1_sheet_path=args.round1_sheet_path,
+            round2_sheet_path=args.round2_sheet_path,
             output_dir=args.output_dir,
         )
         return 0
 
-    if args.capture_input is not None or args.registry_json is not None:
-        parser.error(
-            "--capture-input and --registry-json require --mode c3_v2"
-        )
+    c3_only_flags = (
+        args.capture_input,
+        args.registry_json,
+        args.c3_action,
+        args.reviewer_config_json,
+        args.context_store_json,
+        args.secret_mapping_path,
+        args.round1_lock_path,
+        args.round2_lock_path,
+        args.round1_mapping_path,
+        args.round2_mapping_path,
+        args.round1_sheet_path,
+        args.round2_sheet_path,
+    )
+    if any(flag is not None for flag in c3_only_flags):
+        parser.error("C3 v2 flags require --mode c3_v2")
     if args.claims_json is None:
         parser.error("--claims-json is required in legacy_v1 mode")
     run_verification_pipeline(
