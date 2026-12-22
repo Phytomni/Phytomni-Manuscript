@@ -1090,26 +1090,191 @@ def _read_tabular(path: Path) -> Any:
     raise ValueError(f"Unsupported tabular file extension: {path.suffix}")
 
 
+def generate_c3_metrics_report(
+    *,
+    capture_input: Path,
+    registry_json: Path,
+    output_dir: Path,
+    adjudications_json: Path | None = None,
+) -> dict[str, Any]:
+    """Run independent C3 v2 metric recomputation into an isolated directory."""
+    import csv
+    import io
+    from collections.abc import Mapping
+    from scripts import c3_capture
+    from scripts import c3_contract
+    from scripts import c3_metrics
+    from scripts.audit_common import canonical_json_bytes, sha256_bytes
+
+    input_paths = [capture_input, registry_json]
+    if adjudications_json is not None:
+        input_paths.append(adjudications_json)
+    isolated_dir = ensure_isolated_output_dir(
+        output_dir,
+        topic="claim-metrics",
+        input_paths=input_paths,
+    )
+
+    registry = c3_contract.parse_strict_json(
+        registry_json.read_bytes(), field_path="registry"
+    )
+    if not isinstance(registry, Mapping):
+        raise ValueError("C3 v2 registry JSON must be an object.")
+    if capture_input.suffix.lower() == ".json":
+        capture = c3_capture.read_capture([capture_input.read_bytes()], registry)
+    else:
+        with capture_input.open("rb") as handle:
+            capture = c3_capture.read_capture(handle, registry)
+
+    human = (
+        None
+        if adjudications_json is None
+        else c3_metrics.load_adjudications_from_json(adjudications_json)
+    )
+    summary = c3_metrics.summarize_capture(capture, human=human)
+
+    summary_bytes = canonical_json_bytes(summary) + b"\n"
+    summary_path = isolated_dir / "c3_metrics_summary.json"
+    summary_path.write_bytes(summary_bytes)
+
+    buf = io.StringIO()
+    writer = csv.DictWriter(
+        buf,
+        fieldnames=c3_metrics.RECORDS_TSV_COLUMNS,
+        delimiter="\t",
+        lineterminator="\n",
+    )
+    writer.writeheader()
+    for row in c3_metrics.build_record_summary_rows(summary):
+        writer.writerow(row)
+    records_bytes = buf.getvalue().encode("utf-8")
+    records_path = isolated_dir / "c3_metrics_records.tsv"
+    records_path.write_bytes(records_bytes)
+
+    source_sha: dict[str, Path | str] = {
+        "capture_input": capture_input,
+        "registry_json": registry_json,
+    }
+    if adjudications_json is not None:
+        source_sha["adjudications_json"] = adjudications_json
+
+    scope = summary["scope"]
+    gaps = summary["gaps"]
+    prov_path = isolated_dir / "c3_metrics_provenance.json"
+    write_provenance(
+        prov_path,
+        schema_version=c3_metrics.SCHEMA_VERSION,
+        rule_version=c3_metrics.RULE_VERSION,
+        mode="c3_v2_metrics",
+        source_sha256=source_sha,
+        outputs={
+            "c3_metrics_summary.json": sha256_bytes(summary_bytes),
+            "c3_metrics_records.tsv": sha256_bytes(records_bytes),
+        },
+        denominators={
+            "primary_records": scope["primary_record_count"],
+            "in_scope_claims": scope["in_scope_claim_count"],
+            "original_citation_units": summary["machine_metrics"]["counts"][
+                "original_citation_units_total"
+            ],
+            "paired_comparable_supplement_claims": summary[
+                "supplement_metrics"
+            ]["paired_comparable_claim_count"],
+        },
+        exclusions={
+            "unverified_records": gaps["unverified_record_count"],
+            "conflicts": gaps["conflict_count"],
+            "unknown_records": gaps["unknown_record_count"],
+            "unmatched_slots": gaps["unmatched_slot_count"],
+            "rejected_supplements": gaps["rejected_supplement_count"],
+            "e1_no_checkable_material_claims": gaps[
+                "e1_no_checkable_material_claim_count"
+            ],
+        },
+        extra={
+            "input_complete": scope["input_complete"],
+            "reporting_mode": scope["reporting_mode"],
+            "human_adjudication_status": summary["human_adjudication"]["status"],
+        },
+    )
+    return {
+        "output_dir": isolated_dir,
+        "summary_json": summary_path,
+        "records_tsv": records_path,
+        "provenance": prov_path,
+        "summary": summary,
+    }
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
             "Join verified claim metrics with expert preference and similarity tables "
-            "and emit separate, BH-FDR-adjusted summary tables."
+            "and emit separate, BH-FDR-adjusted summary tables, or independently "
+            "recompute C3 v2 claim-evidence denominators and human adjudication columns."
         ),
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    parser.add_argument("--claims", required=True, type=Path, help="Verified claims TSV/CSV.")
-    parser.add_argument("--preference", required=True, type=Path, help="Expert preference (pl_pairwise / pl_pairwise_ci) TSV/CSV.")
-    parser.add_argument("--similarity", required=True, type=Path, help="Similarity / per_question_metrics TSV/CSV/XLSX.")
+    parser.add_argument(
+        "--mode",
+        default="legacy_v1",
+        choices=("legacy_v1", "c3_v2"),
+        help="Reporting mode: legacy_v1 tabular pipeline or independent c3_v2 metrics.",
+    )
+    parser.add_argument("--claims", default=None, type=Path, help="Verified claims TSV/CSV.")
+    parser.add_argument("--preference", default=None, type=Path, help="Expert preference (pl_pairwise / pl_pairwise_ci) TSV/CSV.")
+    parser.add_argument("--similarity", default=None, type=Path, help="Similarity / per_question_metrics TSV/CSV/XLSX.")
+    parser.add_argument("--capture-input", default=None, type=Path, help="C3 v2 JSONL export or raw authorized JSON bundle file.")
+    parser.add_argument("--registry-json", default=None, type=Path, help="Locked C3 v2 capture registry JSON file.")
+    parser.add_argument("--adjudications-json", default=None, type=Path, help="Optional unblinded C3 v2 Adjudications JSON file.")
     parser.add_argument("--output-dir", required=True, type=Path, help="Isolated output directory under local_exports/claim-metrics/ or outside repo.")
     parser.add_argument("--focal-model", default=None, help="Focal RowModel name for PL pairwise preference rows.")
-    parser.add_argument("--fdr-alpha", default=DEFAULT_FDR_ALPHA, type=float, help="Benjamini-Hochberg FDR control level.")
+    parser.add_argument("--fdr-alpha", default=None, type=float, help="Benjamini-Hochberg FDR control level for legacy_v1 mode (default: 0.05).")
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.mode == "c3_v2":
+        if (
+            args.claims is not None
+            or args.preference is not None
+            or args.similarity is not None
+            or args.focal_model is not None
+            or args.fdr_alpha is not None
+        ):
+            parser.error(
+                "legacy v1 flags (--claims, --preference, --similarity, "
+                "--focal-model, --fdr-alpha) cannot be combined with --mode c3_v2"
+            )
+        if args.capture_input is None or args.registry_json is None:
+            parser.error(
+                "--mode c3_v2 requires both --capture-input and --registry-json"
+            )
+        generate_c3_metrics_report(
+            capture_input=args.capture_input,
+            registry_json=args.registry_json,
+            output_dir=args.output_dir,
+            adjudications_json=args.adjudications_json,
+        )
+        return 0
+
+    if (
+        args.capture_input is not None
+        or args.registry_json is not None
+        or args.adjudications_json is not None
+    ):
+        parser.error("C3 v2 flags require --mode c3_v2")
+    if (
+        args.claims is None
+        or args.preference is None
+        or args.similarity is None
+    ):
+        parser.error(
+            "--claims, --preference, and --similarity are required in legacy_v1 mode"
+        )
+    fdr_alpha = DEFAULT_FDR_ALPHA if args.fdr_alpha is None else args.fdr_alpha
     claims_df = _read_tabular(args.claims)
     preference_df = _read_tabular(args.preference)
     similarity_df = _read_tabular(args.similarity)
@@ -1119,7 +1284,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         similarity_df,
         output_dir=args.output_dir,
         focal_model=args.focal_model,
-        fdr_alpha=args.fdr_alpha,
+        fdr_alpha=fdr_alpha,
         input_paths=(args.claims, args.preference, args.similarity),
         source_digests={
             "claims": args.claims,
