@@ -886,10 +886,17 @@ def _split_jsonl_bytes(raw: bytes) -> list[bytes]:
     text = raw.decode("utf-8")
     if not text:
         return []
-    trimmed = text[:-1] if text.endswith("\n") else text
+    has_trailing_lf = text.endswith("\n")
+    trimmed = text[:-1] if has_trailing_lf else text
+    parts = trimmed.split("\n")
+    last = len(parts) - 1
     return [
-        (line[:-1] if line.endswith("\r") else line).encode("utf-8")
-        for line in trimmed.split("\n")
+        (
+            line[:-1]
+            if (i < last or has_trailing_lf) and line.endswith("\r")
+            else line
+        ).encode("utf-8")
+        for i, line in enumerate(parts)
     ]
 
 
@@ -1482,6 +1489,24 @@ def test_review_regressions() -> None:
     assert res_uni.samples[0].digest_verified is True
     assert res_uni.samples[0].claims[0]["text"] == uni_claim_text
     assert res_uni.samples[0].evidence[0]["snippet"] == "Snip\u2028\u2029\u0085 <ok> & x/y"
+
+    # Valid CRLF (\r\n) JSONL parses cleanly; bare trailing \r at EOF is rejected.
+    uni_crlf = uni_jsonl.replace(b"\n", b"\r\n")
+    assert len(c3.read_jsonl_export(uni_crlf)) == 1
+    bad_eof_cr = uni_crlf[:-1]
+    assert bad_eof_cr.endswith(b"\r") and not bad_eof_cr.endswith(b"\n")
+    with pytest.raises(c3.C3ContractError) as exc_cr:
+        c3.read_jsonl_export(bad_eof_cr)
+    assert exc_cr.value.reason_code == "invalid_format"
+    res_eof_cr = c3_capture.read_capture(
+        _split_jsonl_bytes(bad_eof_cr),
+        {"entries": [_registry_entry_for(uni_bundle, question_id="Q-UNI")]},
+    )
+    assert res_eof_cr.samples == ()
+    assert any(c.reason_code == "invalid_format" for c in res_eof_cr.conflicts)
+    with pytest.raises(c3.C3ContractError) as exc_single_cr:
+        c3.read_jsonl_export(b'{"a":1}\r')
+    assert exc_single_cr.value.reason_code == "invalid_format"
 
     # 3. Raw EvidenceBundle with inventory_status='not_collected' must be
     # quarantined as invalid_format (never misclassified as empty/sample).

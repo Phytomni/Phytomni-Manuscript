@@ -1624,11 +1624,17 @@ def read_jsonl_export(raw: bytes) -> list[dict[str, Any]]:
         raise _fail("root", "invalid UTF-8") from exc
     if not text:
         raise _fail("root", "empty JSONL export")
-    trimmed = text[:-1] if text.endswith("\n") else text
+    has_trailing_lf = text.endswith("\n")
+    trimmed = text[:-1] if has_trailing_lf else text
+    parts = trimmed.split("\n")
+    last = len(parts) - 1
     raw_lines = [
-        line[:-1] if line.endswith("\r") else line
-        for line in trimmed.split("\n")
+        line[:-1] if (i < last or has_trailing_lf) and line.endswith("\r") else line
+        for i, line in enumerate(parts)
     ]
+    for idx, line in enumerate(raw_lines, start=1):
+        if "\r" in line:
+            raise _fail(f"line[{idx}]", "unexpected bare carriage return")
     parsed_lines = [
         _parse_export_line(
             parse_strict_json(

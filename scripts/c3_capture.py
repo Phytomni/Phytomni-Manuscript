@@ -1237,6 +1237,16 @@ def _ingest_lines(
                 )
             )
             continue
+        if raw_line.endswith(b"\r"):
+            conflicts.append(
+                QuarantinedRecord(
+                    reason_code=c3.REASON_INVALID_FORMAT,
+                    detail=f"line[{line_idx}]: trailing bare carriage return",
+                    record_id=f"line:{line_idx}",
+                    raw_digest=audit_common.sha256_bytes(raw_line),
+                )
+            )
+            continue
         try:
             obj = c3.parse_strict_json(raw_line, field_path=f"line[{line_idx}]")
         except c3.C3ContractError as exc:
