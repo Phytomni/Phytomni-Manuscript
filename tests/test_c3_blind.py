@@ -11,7 +11,7 @@ from pathlib import Path
 import stat
 import subprocess
 import sys
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -1167,7 +1167,7 @@ def test_tampering_missing_submission_identity_reuse_conflict_and_premature_acce
     premature_dir = tmp_path / "r2_premature"
     with pytest.raises(c3_blind.RoundLockError):
         c3_blind.open_fact_round(
-            None,  # type: ignore[arg-type]
+            cast(Any, None),
             capture,
             round1_mapping_path=map_r1,
             round1_sheet_path=pkg1.sheet_json_path,
@@ -1213,7 +1213,7 @@ def test_tampering_missing_submission_identity_reuse_conflict_and_premature_acce
     with pytest.raises(c3_blind.RoundLockError):
         c3_blind.unblind_locked(
             lock1,
-            None,  # type: ignore[arg-type]
+            cast(Any, None),
             round1_mapping_path=map_r1,
             round2_mapping_path=private_dir / "missing_r2_map.json",
         )
@@ -2092,3 +2092,371 @@ def test_additional_adversarial_edge_cases(tmp_path: Path) -> None:
             round1_mapping_path=map_r1,
             round2_mapping_path=fake_r2_map_path,
         )
+
+
+def test_closed_schemas_context_fail_closed_and_atomic_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import c3_blind
+
+    # 1. Closed schemas reject extra keys and non-string reason/notes.
+    valid_sub = {
+        "blind_id": "R1-abc",
+        "reviewer_id": "A1",
+        "material_blind_id": "M1-abc",
+        "accessibility": "accessible",
+        "citation_relation": "supports",
+        "reason": "",
+        "notes": "",
+    }
+    with pytest.raises(c3_blind.RoundLockError, match="unexpected field"):
+        c3_blind.RoundSubmission.from_dict({**valid_sub, "extra": "leak"})
+    with pytest.raises(c3_blind.RoundLockError, match="unexpected field"):
+        c3_blind.TieBreakerDecision.from_dict({**valid_sub, "extra": "leak"})
+    for bad_val in (123, {"k": "v"}, ["x"]):
+        with pytest.raises(c3_blind.RoundLockError, match="string or None"):
+            c3_blind.RoundSubmission.from_dict({**valid_sub, "reason": bad_val})
+        with pytest.raises(c3_blind.RoundLockError, match="string or None"):
+            c3_blind.TieBreakerDecision.from_dict({**valid_sub, "notes": bad_val})
+
+    # 2. DocVersionRef rejects half-empty pairs; _resolve_context fails closed.
+    with pytest.raises(c3_blind.BlindPolicyError, match="both be set"):
+        c3_blind.DocVersionRef("doc-1", version="v1", version_source=None)
+    with pytest.raises(c3_blind.BlindPolicyError, match="both be set"):
+        c3_blind.DocVersionRef("doc-1", version=None, version_source="upstream")
+
+    unversioned_ref = c3_blind.DocVersionRef("doc-1", None, None)
+    assert c3_blind._resolve_context(
+        unversioned_ref,
+        lambda d, v, s: c3_blind.AuthorizedContext(
+            doc_id=d,
+            version=v,
+            version_source=s,
+            content="Should never match unversioned ref.",
+            acquisition_scope="full_text",
+            authorized=True,
+            is_complete_context=True,
+        ),
+    ) == (c3_blind.CONTEXT_INSUFFICIENT, "")
+
+    ver_ref = c3_blind.DocVersionRef("doc-1", "v1", "upstream")
+    bad_contexts = [
+        c3_blind.AuthorizedContext(
+            "doc-1", "v1", "upstream", "text", "full_text",
+            authorized=False, is_complete_context=True,
+        ),
+        c3_blind.AuthorizedContext(
+            "doc-1", "v1", "upstream", "text", "full_text",
+            authorized=cast(Any, "false"), is_complete_context=True,
+        ),
+        c3_blind.AuthorizedContext(
+            "doc-1", "v1", "upstream", "text", "full_text",
+            authorized=True, is_complete_context=cast(Any, 1),
+        ),
+        c3_blind.AuthorizedContext(
+            "doc-1", "v1", "upstream", "text", "metadata_only",
+            authorized=True, is_complete_context=True,
+        ),
+        c3_blind.AuthorizedContext(
+            "doc-1", "v1", "upstream", "   \n\t  ", "full_text",
+            authorized=True, is_complete_context=True,
+        ),
+    ]
+    for bad_ctx in bad_contexts:
+        assert c3_blind._resolve_context(
+            ver_ref, lambda d, v, s, c=bad_ctx: c
+        ) == (c3_blind.CONTEXT_INSUFFICIENT, "")
+
+    # 3. load_reviewer_config_from_json rejects unknown keys, non-lists, blank keys.
+    bad_configs = [
+        {"disallowed_version": []},
+        {"default_seats": {"seat_a": "A", "seat_b": "B", "seat_tie": "T", "x": "1"}},
+        {"reviewer_pool": [{"reviewer_id": "A", "seen_doc_version": []}]},
+        {"reviewer_pool": [{"reviewer_id": "A", "seen_doc_versions": "doc-1"}]},
+        {"reviewer_pool": [{"reviewer_id": "A", "visible_doc_versions": {"a": 1}}]},
+        {"disallowed_versions": "doc-1"},
+        {"reviewer_pool": [{"reviewer_id": "A", "seen_doc_versions": [{"doc_id": "d", "extra": 1}]}]},
+        {"assignments": {"   ": {"seat_a": "A", "seat_b": "B", "seat_tie": "T"}}},
+    ]
+    for idx, cfg in enumerate(bad_configs):
+        cfg_path = tmp_path / f"bad_cfg_{idx}.json"
+        cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+        with pytest.raises(c3_blind.BlindPolicyError):
+            c3_blind.load_reviewer_config_from_json(cfg_path)
+
+    # 4. Lock/approval extra keys rejected in memory and on disk.
+    capture = _standard_capture()
+    private_dir = _make_private_dir(tmp_path)
+    sample = capture.samples[0]
+    assignments = {
+        c3_blind.round1_item_key(sample, "claim-1", "occ-1"): c3_blind.SeatAssignment("A1", "B1", "T1"),
+        c3_blind.round1_item_key(sample, "claim-1", "occ-2"): c3_blind.SeatAssignment("A2", "B2", "T2"),
+        c3_blind.round1_item_key(sample, "claim-2", "occ-3"): c3_blind.SeatAssignment("A3", "B3", "T3"),
+    }
+    map_r1 = private_dir / "r1_map.json"
+    out_r1 = tmp_path / "r1_ok"
+    pkg1 = c3_blind.build_original_sheet(
+        capture,
+        output_dir=out_r1,
+        secret_mapping_path=map_r1,
+        assignments=assignments,
+        context_reader=lambda d, v, s: c3_blind.AuthorizedContext(
+            d, v, s, f"Full text for {d}@{v}.", "full_text", True, True
+        ),
+    )
+    sheet1 = json.loads(pkg1.sheet_json_path.read_text(encoding="utf-8"))
+    info1 = {it["blind_id"]: it for it in json.loads(map_r1.read_text(encoding="utf-8"))["items"]}
+    r1_subs = []
+    for item in sheet1["items"]:
+        info = info1[item["blind_id"]]
+        mat = item["materials"][0]
+        is_ph = mat["context_status"] == "neutral_placeholder"
+        for rev in (info["seat_a"], info["seat_b"]):
+            r1_subs.append(
+                c3_blind.RoundSubmission(
+                    blind_id=item["blind_id"],
+                    material_blind_id=mat["material_blind_id"],
+                    reviewer_id=rev,
+                    accessibility="not_applicable" if is_ph else "accessible",
+                    citation_relation="unjudgeable" if is_ph else "supports",
+                    reason="neutral_placeholder" if is_ph else "",
+                )
+            )
+    good_approval = {
+        "approver_id": "CHAIR-1",
+        "approved_at": "2026-12-22T06:00:00Z",
+        "approval_scope": "original_citation",
+        "batch_digest": pkg1.batch_digest,
+        "sheet_digest": pkg1.sheet_digest,
+    }
+    with pytest.raises(c3_blind.RoundLockError, match="unexpected field"):
+        c3_blind.lock_round(
+            pkg1,
+            submissions=r1_subs,
+            tie_breakers=(),
+            approval_record={**good_approval, "injected": "yes"},
+            capture=capture,
+        )
+    lock1_path = private_dir / "r1_lock.json"
+    lock1 = c3_blind.lock_round(
+        pkg1,
+        submissions=r1_subs,
+        tie_breakers=(),
+        approval_record=good_approval,
+        capture=capture,
+        lock_path=lock1_path,
+    )
+    raw_lock = json.loads(lock1_path.read_text(encoding="utf-8"))
+    bad_lock_extra = {**raw_lock, "extra_lock_key": "tampered"}
+    with pytest.raises(c3_blind.RoundLockError, match="unexpected field"):
+        c3_blind.RoundLock.from_dict(bad_lock_extra)
+    bad_approval_disk = copy.deepcopy(raw_lock)
+    bad_approval_disk["approval_record"]["extra_note"] = "tampered"
+    bad_lock_path = private_dir / "r1_lock_bad.json"
+    audit_common.write_exclusive_private_file(
+        bad_lock_path, audit_common.canonical_json_bytes(bad_approval_disk) + b"\n"
+    )
+    with pytest.raises(c3_blind.RoundLockError, match="unexpected field"):
+        c3_blind.read_round_lock(bad_lock_path)
+    tampered_mem_lock = dataclasses.replace(
+        lock1, approval_record={**good_approval, "extra_note": "tampered"}
+    )
+    with pytest.raises(c3_blind.RoundLockError, match="unexpected field"):
+        c3_blind.open_fact_round(
+            tampered_mem_lock,
+            capture,
+            round1_mapping_path=map_r1,
+            round1_sheet_path=pkg1.sheet_json_path,
+            output_dir=tmp_path / "r2_extra_approval",
+            secret_mapping_path=private_dir / "r2_extra_map.json",
+            default_seats=c3_blind.SeatAssignment("R2A", "R2B", "R2T"),
+        )
+    assert not (tmp_path / "r2_extra_approval").exists()
+
+    # 5. Atomic write ordering: failing mapping write leaves zero blind sheets;
+    #    failing sheet write cleans up newly created mapping and partial dir.
+    preexisting_map = private_dir / "preexisting_map.json"
+    audit_common.write_exclusive_private_file(preexisting_map, b"{}\n")
+    out_r1_fail = tmp_path / "r1_map_exists"
+    with pytest.raises(FileExistsError):
+        c3_blind.build_original_sheet(
+            capture,
+            output_dir=out_r1_fail,
+            secret_mapping_path=preexisting_map,
+            assignments=assignments,
+        )
+    assert not (out_r1_fail / "round1_original").exists()
+
+    out_r2_fail = tmp_path / "r2_map_exists"
+    with pytest.raises(FileExistsError):
+        c3_blind.open_fact_round(
+            lock1,
+            capture,
+            round1_mapping_path=map_r1,
+            round1_sheet_path=pkg1.sheet_json_path,
+            output_dir=out_r2_fail,
+            secret_mapping_path=preexisting_map,
+            default_seats=c3_blind.SeatAssignment("R2A", "R2B", "R2T"),
+        )
+    assert not (out_r2_fail / "round2_fact").exists()
+
+    orphan_map = private_dir / "orphan_map.json"
+    orphan_out = tmp_path / "orphan_out"
+
+    def _boom_write(*, round_dir: Path, sheet_bytes: bytes, tsv_bytes: bytes) -> Any:
+        round_dir.mkdir(parents=True, exist_ok=True)
+        (round_dir / "partial.tmp").write_bytes(b"partial")
+        raise RuntimeError("simulated disk failure")
+
+    monkeypatch.setattr(c3_blind, "_write_blind_artifacts", _boom_write)
+    with pytest.raises(RuntimeError, match="simulated disk failure"):
+        c3_blind.build_original_sheet(
+            capture,
+            output_dir=orphan_out,
+            secret_mapping_path=orphan_map,
+            assignments=assignments,
+        )
+    assert not orphan_map.exists()
+    assert not (orphan_out / "round1_original").exists()
+    monkeypatch.undo()
+
+    # 6. Round 2 disagreement only on interpretation_valid requires tie-breaker.
+    map_r2 = private_dir / "r2_interp_map.json"
+    pkg2 = c3_blind.open_fact_round(
+        lock1,
+        capture,
+        round1_mapping_path=map_r1,
+        round1_sheet_path=pkg1.sheet_json_path,
+        output_dir=tmp_path / "r2_interp",
+        secret_mapping_path=map_r2,
+        default_seats=c3_blind.SeatAssignment("R2A", "R2B", "R2T"),
+        context_reader=lambda d, v, s: c3_blind.AuthorizedContext(
+            d, v, s, f"Full text for {d}@{v}.", "full_text", True, True
+        ),
+    )
+    sheet2 = json.loads(pkg2.sheet_json_path.read_text(encoding="utf-8"))
+    r2_subs = []
+    r2_ties = []
+    for item in sheet2["items"]:
+        is_ph = all(m["context_status"] == "neutral_placeholder" for m in item["materials"])
+        if is_ph:
+            for rev in ("R2A", "R2B"):
+                r2_subs.append(
+                    c3_blind.RoundSubmission(
+                        blind_id=item["blind_id"],
+                        reviewer_id=rev,
+                        factual_correctness="unjudgeable",
+                        interpretation_valid="unjudgeable",
+                        reason="neutral_placeholder",
+                    )
+                )
+        else:
+            r2_subs.append(
+                c3_blind.RoundSubmission(
+                    blind_id=item["blind_id"],
+                    reviewer_id="R2A",
+                    factual_correctness="correct",
+                    interpretation_valid="valid",
+                )
+            )
+            r2_subs.append(
+                c3_blind.RoundSubmission(
+                    blind_id=item["blind_id"],
+                    reviewer_id="R2B",
+                    factual_correctness="correct",
+                    interpretation_valid="invalid",
+                )
+            )
+            r2_ties.append(
+                c3_blind.TieBreakerDecision(
+                    blind_id=item["blind_id"],
+                    reviewer_id="R2T",
+                    factual_correctness="correct",
+                    interpretation_valid="invalid",
+                    reason="Overstated causal link.",
+                )
+            )
+    r2_approval = {
+        "approver_id": "CHAIR-2",
+        "approved_at": "2026-12-22T07:00:00Z",
+        "approval_scope": "fact_and_interpretation",
+        "batch_digest": pkg2.batch_digest,
+        "sheet_digest": pkg2.sheet_digest,
+    }
+    with pytest.raises(c3_blind.RoundLockError, match="disagreement"):
+        c3_blind.lock_round(
+            pkg2,
+            submissions=r2_subs,
+            tie_breakers=(),
+            approval_record=r2_approval,
+            capture=capture,
+        )
+    lock2_path = private_dir / "r2_interp_lock.json"
+    lock2 = c3_blind.lock_round(
+        pkg2,
+        submissions=r2_subs,
+        tie_breakers=r2_ties,
+        approval_record=r2_approval,
+        capture=capture,
+        lock_path=lock2_path,
+    )
+    adj = c3_blind.unblind_locked(
+        lock1,
+        lock2,
+        round1_mapping_path=map_r1,
+        round2_mapping_path=map_r2,
+        round1_sheet_path=pkg1.sheet_json_path,
+        round2_sheet_path=pkg2.sheet_json_path,
+    )
+    by_claim = {row.claim_id: row for row in adj.fact_adjudications}
+    assert by_claim["claim-1"].factual_correctness == "correct"
+    assert by_claim["claim-1"].interpretation_valid == "invalid"
+    assert by_claim["claim-1"].disagreed is True
+    assert by_claim["claim-1"].resolved_by == "R2T"
+
+    # 7. CLI --c3-action unblind requires both sheet paths and catches tampered sheet.
+    for omitted in ("--round1-sheet-path", "--round2-sheet-path"):
+        cmd = [
+            PY_EXE,
+            str(REPO_ROOT / "scripts" / "claim_verification.py"),
+            "--mode", "c3_v2",
+            "--c3-action", "unblind",
+            "--round1-lock-path", str(lock1_path),
+            "--round1-mapping-path", str(map_r1),
+            "--round1-sheet-path", str(pkg1.sheet_json_path),
+            "--round2-lock-path", str(lock2_path),
+            "--round2-mapping-path", str(map_r2),
+            "--round2-sheet-path", str(pkg2.sheet_json_path),
+            "--output-dir", str(tmp_path / f"cli_miss_{omitted}"),
+        ]
+        idx = cmd.index(omitted)
+        del cmd[idx : idx + 2]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+        assert proc.returncode != 0
+        assert omitted in proc.stderr
+
+    orig_r2_bytes = pkg2.sheet_json_path.read_bytes()
+    pkg2.sheet_json_path.write_bytes(orig_r2_bytes + b" ")
+    try:
+        tamper_proc = subprocess.run(
+            [
+                PY_EXE,
+                str(REPO_ROOT / "scripts" / "claim_verification.py"),
+                "--mode", "c3_v2",
+                "--c3-action", "unblind",
+                "--round1-lock-path", str(lock1_path),
+                "--round1-mapping-path", str(map_r1),
+                "--round1-sheet-path", str(pkg1.sheet_json_path),
+                "--round2-lock-path", str(lock2_path),
+                "--round2-mapping-path", str(map_r2),
+                "--round2-sheet-path", str(pkg2.sheet_json_path),
+                "--output-dir", str(tmp_path / "cli_tampered_r2"),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        assert tamper_proc.returncode != 0
+        assert "digest" in tamper_proc.stderr
+    finally:
+        pkg2.sheet_json_path.write_bytes(orig_r2_bytes)

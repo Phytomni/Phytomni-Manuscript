@@ -1301,14 +1301,18 @@ def run_c3_unblind_pipeline(
     *,
     round1_lock_path: Path,
     round1_mapping_path: Path,
+    round1_sheet_path: Path,
     round2_lock_path: Path,
     round2_mapping_path: Path,
+    round2_sheet_path: Path,
     output_dir: Path,
-    round1_sheet_path: Path | None = None,
-    round2_sheet_path: Path | None = None,
     require_private_permissions: bool = True,
 ) -> dict[str, Path]:
     """Unblind locked C3 v2 rounds into an isolated output directory."""
+    if round1_sheet_path is None or round2_sheet_path is None:
+        raise ValueError(
+            "Both round1_sheet_path and round2_sheet_path are required."
+        )
     lock1 = read_round_lock(
         round1_lock_path,
         require_private_permissions=require_private_permissions,
@@ -1471,12 +1475,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         if (
             args.round1_lock_path is None
             or args.round1_mapping_path is None
+            or args.round1_sheet_path is None
             or args.round2_lock_path is None
             or args.round2_mapping_path is None
+            or args.round2_sheet_path is None
         ):
             parser.error(
-                "--c3-action unblind requires --round1-lock-path, --round1-mapping-path, "
-                "--round2-lock-path, and --round2-mapping-path"
+                "--c3-action unblind requires --round1-lock-path, "
+                "--round1-mapping-path, --round1-sheet-path, "
+                "--round2-lock-path, --round2-mapping-path, and "
+                "--round2-sheet-path"
             )
         run_c3_unblind_pipeline(
             round1_lock_path=args.round1_lock_path,

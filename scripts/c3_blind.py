@@ -16,6 +16,7 @@ import io
 import os
 from pathlib import Path
 import secrets
+import shutil
 import stat
 import sys
 from typing import Any
@@ -87,6 +88,62 @@ _READ_PRIVATE_FLAGS = (
 )
 _SYSTEM_RNG = secrets.SystemRandom()
 
+_DOC_REF_REQ_KEYS: frozenset[str] = frozenset({"doc_id"})
+_DOC_REF_OPT_KEYS: frozenset[str] = frozenset({"version", "version_source"})
+_SUBMISSION_REQ_KEYS: frozenset[str] = frozenset({"blind_id", "reviewer_id"})
+_SUBMISSION_OPT_KEYS: frozenset[str] = frozenset(
+    {
+        "material_blind_id",
+        "accessibility",
+        "citation_relation",
+        "factual_correctness",
+        "interpretation_valid",
+        "reason",
+        "notes",
+    }
+)
+_APPROVAL_KEYS: frozenset[str] = frozenset(
+    {
+        "approver_id",
+        "approved_at",
+        "approval_scope",
+        "batch_digest",
+        "sheet_digest",
+    }
+)
+_LOCK_KEYS: frozenset[str] = frozenset(
+    {
+        "schema_version",
+        "round_name",
+        "batch_digest",
+        "sheet_digest",
+        "mapping_digest",
+        "item_count",
+        "submission_count",
+        "tie_breaker_count",
+        "submissions",
+        "tie_breakers",
+        "submissions_digest",
+        "tie_breakers_digest",
+        "approval_record",
+        "lock_digest",
+    }
+)
+_REVIEWER_CFG_KEYS: frozenset[str] = frozenset(
+    {
+        "assignments",
+        "default_seats",
+        "reviewer_pool",
+        "reviewer_profiles",
+        "disallowed_versions",
+    }
+)
+_SEAT_KEYS: frozenset[str] = frozenset({"seat_a", "seat_b", "seat_tie"})
+_PROFILE_REQ_KEYS: frozenset[str] = frozenset({"reviewer_id"})
+_PROFILE_OPT_KEYS: frozenset[str] = frozenset(
+    {"seen_doc_versions", "visible_doc_versions"}
+)
+
 
 class BlindPolicyError(ValueError):
     """Raised when blind-adjudication isolation or seat policy is violated."""
@@ -100,18 +157,63 @@ class RoundLockError(BlindPolicyError):
     """Raised when a round lock is missing, invalid, premature, or tampered."""
 
 
-def _req_non_blank(value: Any, field: str) -> str:
+def _req_non_blank(
+    value: Any,
+    field: str,
+    *,
+    exc_cls: type[BlindPolicyError] = BlindPolicyError,
+) -> str:
     if not isinstance(value, str) or not value.strip():
-        raise BlindPolicyError(f"Field {field!r} must be a non-blank string.")
+        raise exc_cls(f"Field {field!r} must be a non-blank string.")
     return value
 
 
-def _req_opt_str(value: Any, field: str) -> str | None:
+def _req_opt_str(
+    value: Any,
+    field: str,
+    *,
+    exc_cls: type[BlindPolicyError] = BlindPolicyError,
+) -> str | None:
     if value is None:
         return None
     if not isinstance(value, str):
-        raise BlindPolicyError(f"Field {field!r} must be a string or None.")
+        raise exc_cls(f"Field {field!r} must be a string or None.")
     return value
+
+
+def _req_text_or_empty(
+    value: Any,
+    field: str,
+    *,
+    exc_cls: type[BlindPolicyError] = RoundLockError,
+) -> str:
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise exc_cls(f"Field {field!r} must be a string or None.")
+    return value
+
+
+def _check_closed_keys(
+    data: Any,
+    required: frozenset[str],
+    optional: frozenset[str],
+    label: str,
+    *,
+    exc_cls: type[BlindPolicyError] = RoundLockError,
+) -> Mapping[str, Any]:
+    if not isinstance(data, Mapping):
+        raise exc_cls(f"{label} must be a mapping.")
+    allowed = required | optional
+    for key in data:
+        if not isinstance(key, str):
+            raise exc_cls(f"{label} contains non-string key: {key!r}.")
+        if key not in allowed:
+            raise exc_cls(f"{label} contains unexpected field: {key!r}.")
+    missing = sorted(required.difference(data.keys()))
+    if missing:
+        raise exc_cls(f"{label} missing required fields: {missing}.")
+    return data
 
 
 def _req_hex64(value: Any, field: str) -> str:
@@ -135,6 +237,11 @@ class DocVersionRef:
             _req_non_blank(self.version, "version")
         if self.version_source is not None:
             _req_non_blank(self.version_source, "version_source")
+        if (self.version is None) != (self.version_source is None):
+            raise BlindPolicyError(
+                "DocVersionRef version and version_source must both be set "
+                "or both be None."
+            )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -145,11 +252,18 @@ class DocVersionRef:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> DocVersionRef:
+        checked = _check_closed_keys(
+            data,
+            _DOC_REF_REQ_KEYS,
+            _DOC_REF_OPT_KEYS,
+            "DocVersionRef",
+            exc_cls=BlindPolicyError,
+        )
         return cls(
-            doc_id=_req_non_blank(data.get("doc_id"), "doc_id"),
-            version=_req_opt_str(data.get("version"), "version"),
+            doc_id=_req_non_blank(checked["doc_id"], "doc_id"),
+            version=_req_opt_str(checked.get("version"), "version"),
             version_source=_req_opt_str(
-                data.get("version_source"), "version_source"
+                checked.get("version_source"), "version_source"
             ),
         )
 
@@ -251,6 +365,12 @@ class RoundSubmission:
     reason: str = ""
     notes: str = ""
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.reason, str):
+            raise RoundLockError("RoundSubmission.reason must be a string.")
+        if not isinstance(self.notes, str):
+            raise RoundLockError("RoundSubmission.notes must be a string.")
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "blind_id": self.blind_id,
@@ -266,26 +386,47 @@ class RoundSubmission:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> RoundSubmission:
+        checked = _check_closed_keys(
+            data,
+            _SUBMISSION_REQ_KEYS,
+            _SUBMISSION_OPT_KEYS,
+            "RoundSubmission",
+            exc_cls=RoundLockError,
+        )
         return cls(
-            blind_id=_req_non_blank(data.get("blind_id"), "blind_id"),
-            reviewer_id=_req_non_blank(data.get("reviewer_id"), "reviewer_id"),
+            blind_id=_req_non_blank(
+                checked["blind_id"], "blind_id", exc_cls=RoundLockError
+            ),
+            reviewer_id=_req_non_blank(
+                checked["reviewer_id"], "reviewer_id", exc_cls=RoundLockError
+            ),
             material_blind_id=_req_opt_str(
-                data.get("material_blind_id"), "material_blind_id"
+                checked.get("material_blind_id"),
+                "material_blind_id",
+                exc_cls=RoundLockError,
             ),
             accessibility=_req_opt_str(
-                data.get("accessibility"), "accessibility"
+                checked.get("accessibility"),
+                "accessibility",
+                exc_cls=RoundLockError,
             ),
             citation_relation=_req_opt_str(
-                data.get("citation_relation"), "citation_relation"
+                checked.get("citation_relation"),
+                "citation_relation",
+                exc_cls=RoundLockError,
             ),
             factual_correctness=_req_opt_str(
-                data.get("factual_correctness"), "factual_correctness"
+                checked.get("factual_correctness"),
+                "factual_correctness",
+                exc_cls=RoundLockError,
             ),
             interpretation_valid=_req_opt_str(
-                data.get("interpretation_valid"), "interpretation_valid"
+                checked.get("interpretation_valid"),
+                "interpretation_valid",
+                exc_cls=RoundLockError,
             ),
-            reason="" if data.get("reason") is None else str(data["reason"]),
-            notes="" if data.get("notes") is None else str(data["notes"]),
+            reason=_req_text_or_empty(checked.get("reason"), "reason"),
+            notes=_req_text_or_empty(checked.get("notes"), "notes"),
         )
 
 
@@ -303,6 +444,12 @@ class TieBreakerDecision:
     reason: str = ""
     notes: str = ""
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.reason, str):
+            raise RoundLockError("TieBreakerDecision.reason must be a string.")
+        if not isinstance(self.notes, str):
+            raise RoundLockError("TieBreakerDecision.notes must be a string.")
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "blind_id": self.blind_id,
@@ -318,26 +465,47 @@ class TieBreakerDecision:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> TieBreakerDecision:
+        checked = _check_closed_keys(
+            data,
+            _SUBMISSION_REQ_KEYS,
+            _SUBMISSION_OPT_KEYS,
+            "TieBreakerDecision",
+            exc_cls=RoundLockError,
+        )
         return cls(
-            blind_id=_req_non_blank(data.get("blind_id"), "blind_id"),
-            reviewer_id=_req_non_blank(data.get("reviewer_id"), "reviewer_id"),
+            blind_id=_req_non_blank(
+                checked["blind_id"], "blind_id", exc_cls=RoundLockError
+            ),
+            reviewer_id=_req_non_blank(
+                checked["reviewer_id"], "reviewer_id", exc_cls=RoundLockError
+            ),
             material_blind_id=_req_opt_str(
-                data.get("material_blind_id"), "material_blind_id"
+                checked.get("material_blind_id"),
+                "material_blind_id",
+                exc_cls=RoundLockError,
             ),
             accessibility=_req_opt_str(
-                data.get("accessibility"), "accessibility"
+                checked.get("accessibility"),
+                "accessibility",
+                exc_cls=RoundLockError,
             ),
             citation_relation=_req_opt_str(
-                data.get("citation_relation"), "citation_relation"
+                checked.get("citation_relation"),
+                "citation_relation",
+                exc_cls=RoundLockError,
             ),
             factual_correctness=_req_opt_str(
-                data.get("factual_correctness"), "factual_correctness"
+                checked.get("factual_correctness"),
+                "factual_correctness",
+                exc_cls=RoundLockError,
             ),
             interpretation_valid=_req_opt_str(
-                data.get("interpretation_valid"), "interpretation_valid"
+                checked.get("interpretation_valid"),
+                "interpretation_valid",
+                exc_cls=RoundLockError,
             ),
-            reason="" if data.get("reason") is None else str(data["reason"]),
-            notes="" if data.get("notes") is None else str(data["notes"]),
+            reason=_req_text_or_empty(checked.get("reason"), "reason"),
+            notes=_req_text_or_empty(checked.get("notes"), "notes"),
         )
 
 
@@ -398,45 +566,53 @@ class RoundLock:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> RoundLock:
-        if not isinstance(data, Mapping):
-            raise RoundLockError("Round lock payload must be an object.")
-        schema_ver = data.get("schema_version")
+        checked = _check_closed_keys(
+            data, _LOCK_KEYS, frozenset(), "RoundLock", exc_cls=RoundLockError
+        )
+        schema_ver = checked["schema_version"]
         if isinstance(schema_ver, bool) or schema_ver != BLIND_SCHEMA_VERSION:
             raise RoundLockError("Unsupported round lock schema_version.")
-        raw_subs = data.get("submissions")
-        raw_ties = data.get("tie_breakers")
-        raw_approval = data.get("approval_record")
+        raw_subs = checked["submissions"]
+        raw_ties = checked["tie_breakers"]
+        raw_approval = checked["approval_record"]
         if not isinstance(raw_subs, list) or not isinstance(raw_ties, list):
             raise RoundLockError("Round lock submissions/tie_breakers invalid.")
-        if not isinstance(raw_approval, Mapping):
-            raise RoundLockError("Round lock approval_record must be object.")
+        checked_approval = _check_closed_keys(
+            raw_approval,
+            _APPROVAL_KEYS,
+            frozenset(),
+            "RoundLock.approval_record",
+            exc_cls=RoundLockError,
+        )
         return cls(
             schema_version=schema_ver,
-            round_name=_req_non_blank(data.get("round_name"), "round_name"),
-            batch_digest=_req_hex64(data.get("batch_digest"), "batch_digest"),
-            sheet_digest=_req_hex64(data.get("sheet_digest"), "sheet_digest"),
-            mapping_digest=_req_hex64(
-                data.get("mapping_digest"), "mapping_digest"
+            round_name=_req_non_blank(
+                checked["round_name"], "round_name", exc_cls=RoundLockError
             ),
-            item_count=_req_nonneg_int(data.get("item_count"), "item_count"),
+            batch_digest=_req_hex64(checked["batch_digest"], "batch_digest"),
+            sheet_digest=_req_hex64(checked["sheet_digest"], "sheet_digest"),
+            mapping_digest=_req_hex64(
+                checked["mapping_digest"], "mapping_digest"
+            ),
+            item_count=_req_nonneg_int(checked["item_count"], "item_count"),
             submission_count=_req_nonneg_int(
-                data.get("submission_count"), "submission_count"
+                checked["submission_count"], "submission_count"
             ),
             tie_breaker_count=_req_nonneg_int(
-                data.get("tie_breaker_count"), "tie_breaker_count"
+                checked["tie_breaker_count"], "tie_breaker_count"
             ),
             submissions=tuple(RoundSubmission.from_dict(s) for s in raw_subs),
             tie_breakers=tuple(
                 TieBreakerDecision.from_dict(t) for t in raw_ties
             ),
             submissions_digest=_req_hex64(
-                data.get("submissions_digest"), "submissions_digest"
+                checked["submissions_digest"], "submissions_digest"
             ),
             tie_breakers_digest=_req_hex64(
-                data.get("tie_breakers_digest"), "tie_breakers_digest"
+                checked["tie_breakers_digest"], "tie_breakers_digest"
             ),
-            approval_record=dict(raw_approval),
-            lock_digest=_req_hex64(data.get("lock_digest"), "lock_digest"),
+            approval_record=dict(checked_approval),
+            lock_digest=_req_hex64(checked["lock_digest"], "lock_digest"),
         )
 
 
@@ -1032,6 +1208,8 @@ def _resolve_context(
     """Read authorized untruncated full context; never fall back to snippet."""
     if context_reader is None:
         return (CONTEXT_INSUFFICIENT, "")
+    if ref.version is None or ref.version_source is None:
+        return (CONTEXT_INSUFFICIENT, "")
     ctx = context_reader(ref.doc_id, ref.version, ref.version_source)
     if ctx is None or not isinstance(ctx, AuthorizedContext):
         return (CONTEXT_INSUFFICIENT, "")
@@ -1042,10 +1220,11 @@ def _resolve_context(
     ):
         return (CONTEXT_INSUFFICIENT, "")
     if (
-        not ctx.authorized
+        ctx.authorized is not True
         or ctx.acquisition_scope != "full_text"
-        or not ctx.is_complete_context
-        or not ctx.content
+        or ctx.is_complete_context is not True
+        or not isinstance(ctx.content, str)
+        or not ctx.content.strip()
     ):
         return (CONTEXT_INSUFFICIENT, "")
     return (CONTEXT_SUFFICIENT, ctx.content)
@@ -1149,19 +1328,47 @@ def _ensure_non_overlapping_secret_path(
 def _write_blind_artifacts(
     *,
     round_dir: Path,
-    sheet_payload: Mapping[str, Any],
-    tsv_columns: tuple[str, ...],
-    tsv_rows: Sequence[Sequence[str]],
-) -> tuple[Path, Path, str]:
+    sheet_bytes: bytes,
+    tsv_bytes: bytes,
+) -> tuple[Path, Path]:
     round_dir.mkdir(parents=True, exist_ok=False)
     sheet_json_path = round_dir / SHEET_JSON_NAME
     sheet_tsv_path = round_dir / SHEET_TSV_NAME
-    sheet_bytes = audit_common.canonical_json_bytes(sheet_payload) + b"\n"
-    tsv_bytes = _serialize_tsv(tsv_columns, tsv_rows)
-    sheet_digest = audit_common.sha256_bytes(sheet_bytes)
     audit_common._atomic_write_bytes(sheet_json_path, sheet_bytes)
     audit_common._atomic_write_bytes(sheet_tsv_path, tsv_bytes)
-    return sheet_json_path, sheet_tsv_path, sheet_digest
+    return sheet_json_path, sheet_tsv_path
+
+
+def _write_mapping_then_sheets(
+    *,
+    validated_secret: Path,
+    mapping_bytes: bytes,
+    round_dir: Path,
+    sheet_bytes: bytes,
+    tsv_bytes: bytes,
+    repo_root: Path,
+    require_private_parent: bool,
+) -> tuple[Path, Path, Path]:
+    written_mapping = audit_common.write_exclusive_private_file(
+        validated_secret,
+        mapping_bytes,
+        repo_root=repo_root,
+        require_private_parent=require_private_parent,
+    )
+    try:
+        sheet_json_path, sheet_tsv_path = _write_blind_artifacts(
+            round_dir=round_dir,
+            sheet_bytes=sheet_bytes,
+            tsv_bytes=tsv_bytes,
+        )
+    except BaseException:
+        try:
+            written_mapping.unlink()
+        except OSError:
+            pass
+        shutil.rmtree(round_dir, ignore_errors=True)
+        raise
+    return written_mapping, sheet_json_path, sheet_tsv_path
 
 
 def build_original_sheet(
@@ -1329,14 +1536,9 @@ def build_original_sheet(
                 )
             )
 
-    round_dir = isolated_dir / ROUND1_DIR_NAME
-    sheet_json_path, sheet_tsv_path, sheet_digest = _write_blind_artifacts(
-        round_dir=round_dir,
-        sheet_payload=sheet_payload,
-        tsv_columns=ROUND1_SHEET_COLUMNS,
-        tsv_rows=tsv_rows,
-    )
-
+    sheet_bytes = audit_common.canonical_json_bytes(sheet_payload) + b"\n"
+    tsv_bytes = _serialize_tsv(ROUND1_SHEET_COLUMNS, tsv_rows)
+    sheet_digest = audit_common.sha256_bytes(sheet_bytes)
     mapping_payload: dict[str, Any] = {
         "schema_version": BLIND_SCHEMA_VERSION,
         "round": ROUND1_NAME,
@@ -1350,11 +1552,17 @@ def build_original_sheet(
     }
     mapping_bytes = audit_common.canonical_json_bytes(mapping_payload) + b"\n"
     mapping_digest = audit_common.sha256_bytes(mapping_bytes)
-    written_mapping = audit_common.write_exclusive_private_file(
-        validated_secret,
-        mapping_bytes,
-        repo_root=repo_root,
-        require_private_parent=require_private_parent,
+    round_dir = isolated_dir / ROUND1_DIR_NAME
+    written_mapping, sheet_json_path, sheet_tsv_path = (
+        _write_mapping_then_sheets(
+            validated_secret=validated_secret,
+            mapping_bytes=mapping_bytes,
+            round_dir=round_dir,
+            sheet_bytes=sheet_bytes,
+            tsv_bytes=tsv_bytes,
+            repo_root=repo_root,
+            require_private_parent=require_private_parent,
+        )
     )
     return BlindPackage(
         round_name=ROUND1_NAME,
@@ -1378,26 +1586,37 @@ def _validate_approval_record(
     batch_digest: str,
     sheet_digest: str,
 ) -> dict[str, Any]:
-    if not isinstance(approval_record, Mapping):
-        raise RoundLockError("approval_record must be a mapping.")
+    checked = _check_closed_keys(
+        approval_record,
+        _APPROVAL_KEYS,
+        frozenset(),
+        "approval_record",
+        exc_cls=RoundLockError,
+    )
     approver_id = _req_non_blank(
-        approval_record.get("approver_id"), "approval_record.approver_id"
+        checked["approver_id"],
+        "approval_record.approver_id",
+        exc_cls=RoundLockError,
     )
     approved_at = _req_non_blank(
-        approval_record.get("approved_at"), "approval_record.approved_at"
+        checked["approved_at"],
+        "approval_record.approved_at",
+        exc_cls=RoundLockError,
     )
     scope = _req_non_blank(
-        approval_record.get("approval_scope"), "approval_record.approval_scope"
+        checked["approval_scope"],
+        "approval_record.approval_scope",
+        exc_cls=RoundLockError,
     )
     if scope != round_name:
         raise RoundLockError(
             f"approval_scope {scope!r} does not match round {round_name!r}."
         )
     a_batch = _req_hex64(
-        approval_record.get("batch_digest"), "approval_record.batch_digest"
+        checked["batch_digest"], "approval_record.batch_digest"
     )
     a_sheet = _req_hex64(
-        approval_record.get("sheet_digest"), "approval_record.sheet_digest"
+        checked["sheet_digest"], "approval_record.sheet_digest"
     )
     if a_batch != batch_digest:
         raise RoundLockError("approval_record batch_digest mismatch.")
@@ -2212,13 +2431,9 @@ def open_fact_round(
                 )
             )
 
-    round_dir = isolated_dir / ROUND2_DIR_NAME
-    sheet_json_path, sheet_tsv_path, sheet_digest = _write_blind_artifacts(
-        round_dir=round_dir,
-        sheet_payload=sheet_payload,
-        tsv_columns=ROUND2_SHEET_COLUMNS,
-        tsv_rows=tsv_rows,
-    )
+    sheet_bytes = audit_common.canonical_json_bytes(sheet_payload) + b"\n"
+    tsv_bytes = _serialize_tsv(ROUND2_SHEET_COLUMNS, tsv_rows)
+    sheet_digest = audit_common.sha256_bytes(sheet_bytes)
     mapping_payload: dict[str, Any] = {
         "schema_version": BLIND_SCHEMA_VERSION,
         "round": ROUND2_NAME,
@@ -2232,11 +2447,17 @@ def open_fact_round(
     }
     mapping_bytes = audit_common.canonical_json_bytes(mapping_payload) + b"\n"
     mapping_digest = audit_common.sha256_bytes(mapping_bytes)
-    written_mapping = audit_common.write_exclusive_private_file(
-        validated_secret,
-        mapping_bytes,
-        repo_root=repo_root,
-        require_private_parent=require_private_parent,
+    round_dir = isolated_dir / ROUND2_DIR_NAME
+    written_mapping, sheet_json_path, sheet_tsv_path = (
+        _write_mapping_then_sheets(
+            validated_secret=validated_secret,
+            mapping_bytes=mapping_bytes,
+            round_dir=round_dir,
+            sheet_bytes=sheet_bytes,
+            tsv_bytes=tsv_bytes,
+            repo_root=repo_root,
+            require_private_parent=require_private_parent,
+        )
     )
     return BlindPackage(
         round_name=ROUND2_NAME,
@@ -2481,37 +2702,63 @@ def load_reviewer_config_from_json(
     parsed = c3.parse_strict_json(
         _read_strict_regular_bytes(path), field_path="reviewer_config"
     )
-    if not isinstance(parsed, Mapping):
-        raise BlindPolicyError("reviewer_config JSON must be an object.")
+    checked = _check_closed_keys(
+        parsed,
+        frozenset(),
+        _REVIEWER_CFG_KEYS,
+        "reviewer_config",
+        exc_cls=BlindPolicyError,
+    )
 
     def _parse_seats(raw: Any) -> SeatAssignment:
-        if not isinstance(raw, Mapping):
-            raise BlindPolicyError("Seat config must be an object.")
-        return SeatAssignment(
-            seat_a=_req_non_blank(raw.get("seat_a"), "seat_a"),
-            seat_b=_req_non_blank(raw.get("seat_b"), "seat_b"),
-            seat_tie=_req_non_blank(raw.get("seat_tie"), "seat_tie"),
+        seat_obj = _check_closed_keys(
+            raw,
+            _SEAT_KEYS,
+            frozenset(),
+            "seat_config",
+            exc_cls=BlindPolicyError,
         )
+        return SeatAssignment(
+            seat_a=_req_non_blank(seat_obj["seat_a"], "seat_a"),
+            seat_b=_req_non_blank(seat_obj["seat_b"], "seat_b"),
+            seat_tie=_req_non_blank(seat_obj["seat_tie"], "seat_tie"),
+        )
+
+    def _parse_version_list(raw: Any, field: str) -> frozenset[DocVersionRef]:
+        if not isinstance(raw, list):
+            raise BlindPolicyError(f"{field} must be a list.")
+        return frozenset(DocVersionRef.from_dict(r) for r in raw)
 
     def _parse_profiles(raw: Any) -> list[ReviewerProfile]:
         if not isinstance(raw, list):
             raise BlindPolicyError("reviewer profiles must be a list.")
         profiles: list[ReviewerProfile] = []
         for item in raw:
-            if not isinstance(item, Mapping):
-                raise BlindPolicyError("reviewer profile must be an object.")
-            seen = frozenset(
-                DocVersionRef.from_dict(r)
-                for r in item.get("seen_doc_versions", ())
+            prof_obj = _check_closed_keys(
+                item,
+                _PROFILE_REQ_KEYS,
+                _PROFILE_OPT_KEYS,
+                "reviewer_profile",
+                exc_cls=BlindPolicyError,
             )
-            visible = frozenset(
-                DocVersionRef.from_dict(r)
-                for r in item.get("visible_doc_versions", ())
+            seen = (
+                _parse_version_list(
+                    prof_obj["seen_doc_versions"], "seen_doc_versions"
+                )
+                if "seen_doc_versions" in prof_obj
+                else frozenset()
+            )
+            visible = (
+                _parse_version_list(
+                    prof_obj["visible_doc_versions"], "visible_doc_versions"
+                )
+                if "visible_doc_versions" in prof_obj
+                else frozenset()
             )
             profiles.append(
                 ReviewerProfile(
                     reviewer_id=_req_non_blank(
-                        item.get("reviewer_id"), "reviewer_id"
+                        prof_obj["reviewer_id"], "reviewer_id"
                     ),
                     seen_doc_versions=seen,
                     visible_doc_versions=visible,
@@ -2520,31 +2767,35 @@ def load_reviewer_config_from_json(
         return profiles
 
     assignments: dict[str, SeatAssignment] | None = None
-    if "assignments" in parsed and parsed["assignments"] is not None:
-        raw_asg = parsed["assignments"]
+    if "assignments" in checked and checked["assignments"] is not None:
+        raw_asg = checked["assignments"]
         if not isinstance(raw_asg, Mapping):
             raise BlindPolicyError("assignments must be an object.")
-        assignments = {
-            str(k): _parse_seats(v) for k, v in raw_asg.items()
-        }
+        assignments = {}
+        for key, val in raw_asg.items():
+            clean_key = _req_non_blank(key, "assignments key")
+            assignments[clean_key] = _parse_seats(val)
     default_seats = (
         None
-        if parsed.get("default_seats") is None
-        else _parse_seats(parsed["default_seats"])
+        if checked.get("default_seats") is None
+        else _parse_seats(checked["default_seats"])
     )
     reviewer_pool = (
         None
-        if parsed.get("reviewer_pool") is None
-        else _parse_profiles(parsed["reviewer_pool"])
+        if checked.get("reviewer_pool") is None
+        else _parse_profiles(checked["reviewer_pool"])
     )
     reviewer_profiles = (
         None
-        if parsed.get("reviewer_profiles") is None
-        else _parse_profiles(parsed["reviewer_profiles"])
+        if checked.get("reviewer_profiles") is None
+        else _parse_profiles(checked["reviewer_profiles"])
     )
-    disallowed = frozenset(
-        DocVersionRef.from_dict(r)
-        for r in parsed.get("disallowed_versions", ())
+    disallowed = (
+        _parse_version_list(
+            checked["disallowed_versions"], "disallowed_versions"
+        )
+        if "disallowed_versions" in checked
+        else frozenset()
     )
     return {
         "assignments": assignments,
