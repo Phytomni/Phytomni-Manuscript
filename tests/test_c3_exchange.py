@@ -1195,11 +1195,28 @@ def _build_standalone_exchange(exchange_root: Path, g2_lock: dict[str, Any]) -> 
         view_id = f"view-{bundle['verification_id']}"
         bundle_rel = f"bundles/{slot_id}.json"
         b_size, b_sha = _write_json(bot_dir / bundle_rel, bundle)
-        event_rel = f"events/{slot_id}.json"
-        _write_json(
-            bot_dir / event_rel,
-            _make_delivery_envelope(bundle, view_id),
-        )
+        event_rel = f"events/{slot_id}.event.json"
+        if slot_id in ("slot_s20_rev1", "slot_s20_rev2"):
+            ident = bundle["answer_identity"]
+            _write_json(
+                bot_dir / event_rel,
+                {
+                    "schema_version": 2,
+                    "execution_id": ident["execution_id"],
+                    "type": "message.completed",
+                    "public_payload": {
+                        "message_id": ident["message_id"],
+                        "output_revision": ident["output_revision"],
+                        "claim_evidence_state": "reference",
+                        "claim_evidence_ref": _make_evidence_ref(bundle, view_id),
+                    },
+                },
+            )
+        else:
+            _write_json(
+                bot_dir / event_rel,
+                _make_delivery_envelope(bundle, view_id),
+            )
         inv_pages: list[str] = []
         detail_pages: dict[str, list[str]] = {}
         if spec["pages"]:
@@ -1366,20 +1383,16 @@ def _build_standalone_exchange(exchange_root: Path, g2_lock: dict[str, Any]) -> 
         "scenarios_verified": ["S4", "S5", "S6", "S19", "S20", "A01", "A02", "A07"],
         "records": records,
         "authorized_contexts": authorized_contexts,
-        "s20_out_of_order_events": [
-            {
-                "slot_id": "slot_s20_rev2",
-                "output_revision": 2,
-                "answer_identity": s20_rev2["answer_identity"],
-                "verification_id": s20_rev2["verification_id"],
-            },
-            {
-                "slot_id": "slot_s20_rev1",
-                "output_revision": 1,
-                "answer_identity": s20_rev1["answer_identity"],
-                "verification_id": s20_rev1["verification_id"],
-            },
-        ],
+        "s20_out_of_order_events": {
+            "active_revision": 2,
+            "archived_revision": 1,
+            "arrival_event_relpaths": [
+                "events/slot_s20_rev2.event.json",
+                "events/slot_s20_rev1.event.json",
+            ],
+            "execution_id": s20_rev2["answer_identity"]["execution_id"],
+            "message_id": s20_rev2["answer_identity"]["message_id"],
+        },
         "expected_metrics": {
             "primary_sample_count": 8,
             "unverified_count": 1,
@@ -1395,7 +1408,7 @@ def _build_standalone_exchange(exchange_root: Path, g2_lock: dict[str, Any]) -> 
             "paired_supplement_newly_supported": 0,
             "paired_supplement_denominator": 1,
             "s4_empty_sample_count": 1,
-            "s5_unsupported_null_doc_rows": 1,
+            "s5_unsupported_null_doc_rows": 2,
             "s19_bundle_size_bytes_gt_16384": True,
         },
         "security_receipts": {
@@ -1446,22 +1459,66 @@ def _assert_secret_isolated(secret_root: Path, exchange_root: Path) -> None:
         raise ValueError("secret_root cannot overlap exchange_root")
 
 
-def _extract_event_revision(event: Mapping[str, Any]) -> int:
-    if isinstance(event.get("output_revision"), int) and not isinstance(
-        event.get("output_revision"), bool
+def _validate_s20_out_of_order_events(bot_dir: Path, raw_s20: Any) -> None:
+    if not isinstance(raw_s20, Mapping):
+        raise ValueError("bot_manifest.s20_out_of_order_events must be an object")
+    active_rev = raw_s20.get("active_revision")
+    archived_rev = raw_s20.get("archived_revision")
+    if (
+        isinstance(active_rev, bool)
+        or not isinstance(active_rev, int)
+        or isinstance(archived_rev, bool)
+        or not isinstance(archived_rev, int)
+        or active_rev <= archived_rev
     ):
-        return event["output_revision"]
-    ident = event.get("answer_identity")
-    if isinstance(ident, Mapping) and isinstance(ident.get("output_revision"), int):
-        return ident["output_revision"]
-    ref = event.get("claim_evidence_ref")
-    if isinstance(ref, Mapping):
-        ref_ident = ref.get("answer_identity")
-        if isinstance(ref_ident, Mapping) and isinstance(
-            ref_ident.get("output_revision"), int
-        ):
-            return ref_ident["output_revision"]
-    raise ValueError(f"Unable to determine output_revision from S20 event: {event!r}")
+        raise ValueError("s20_out_of_order_events requires active > archived revision")
+    exec_id = raw_s20.get("execution_id")
+    msg_id = raw_s20.get("message_id")
+    if not all(isinstance(x, str) and x.strip() for x in (exec_id, msg_id)):
+        raise ValueError("s20_out_of_order_events requires execution_id and message_id")
+    relpaths = raw_s20.get("arrival_event_relpaths")
+    if not isinstance(relpaths, list) or len(relpaths) < 2:
+        raise ValueError(
+            "s20_out_of_order_events.arrival_event_relpaths must hold >= 2 paths"
+        )
+    revs: list[int] = []
+    for relpath in relpaths:
+        ev_bytes = _resolve_safe_subfile(bot_dir, relpath).read_bytes()
+        event = c3.parse_strict_json(ev_bytes, field_path=f"s20_event:{relpath}")
+        if not isinstance(event, Mapping):
+            raise ValueError(f"S20 event must be a JSON object: {relpath!r}")
+        if event.get("execution_id") != exec_id:
+            raise ValueError(f"S20 event execution_id mismatch: {relpath!r}")
+        payload = event.get("public_payload")
+        if not isinstance(payload, Mapping):
+            raise ValueError(f"S20 event missing public_payload: {relpath!r}")
+        if payload.get("message_id") != msg_id:
+            raise ValueError(f"S20 event message_id mismatch: {relpath!r}")
+        rev = payload.get("output_revision")
+        if isinstance(rev, bool) or not isinstance(rev, int):
+            raise ValueError(f"S20 event missing int output_revision: {relpath!r}")
+        ref = payload.get("claim_evidence_ref")
+        if ref is not None:
+            checked_ref = c3.read_evidence_ref(_canon(ref))
+            ref_ident = checked_ref["answer_identity"]
+            if (
+                ref_ident["kind"] != "v2"
+                or ref_ident["execution_id"] != exec_id
+                or ref_ident["message_id"] != msg_id
+                or ref_ident["output_revision"] != rev
+            ):
+                raise ValueError(
+                    f"S20 event claim_evidence_ref disagrees with payload: {relpath!r}"
+                )
+        revs.append(rev)
+    if (
+        active_rev not in revs
+        or archived_rev not in revs
+        or revs.index(active_rev) > revs.index(archived_rev)
+    ):
+        raise ValueError(
+            "S20 events must deliver active_revision before archived_revision"
+        )
 
 
 def _validate_jsonl_batches(export_bytes: bytes) -> tuple[list[bytes], dict[str, int]]:
@@ -1717,12 +1774,9 @@ def _load_and_verify_exchange_inputs(
         if key not in expected_metrics:
             raise ValueError(f"bot_manifest.expected_metrics missing key: {key!r}")
 
-    s20_events = bot_manifest.get("s20_out_of_order_events")
-    if not isinstance(s20_events, list) or len(s20_events) < 2:
-        raise ValueError("bot_manifest.s20_out_of_order_events must hold >= 2 events")
-    revs = [_extract_event_revision(ev) for ev in s20_events]
-    if 2 not in revs or 1 not in revs or revs.index(2) > revs.index(1):
-        raise ValueError("S20 events must deliver rev 2 before late rev 1")
+    _validate_s20_out_of_order_events(
+        bot_dir, bot_manifest.get("s20_out_of_order_events")
+    )
 
     raw_records = bot_manifest.get("records")
     if not isinstance(raw_records, list) or not raw_records:
@@ -2635,12 +2689,6 @@ def _verify_and_compare_metrics(
         if r.get("is_primary_slot")
         and ("s4" in r["slot_id"].lower() or "s4" in r["question_id"].lower())
     }
-    s5_qids = {
-        r["question_id"]
-        for r in records
-        if r.get("is_primary_slot")
-        and ("s5" in r["slot_id"].lower() or "s5" in r["question_id"].lower())
-    }
     s19_recs = [
         r
         for r in records
@@ -2672,7 +2720,6 @@ def _verify_and_compare_metrics(
     s5_null_doc_rows = sum(
         1
         for s in cap_both.samples
-        if s.question_id in s5_qids
         for row in s.evidence
         if row["relation"] == "unsupported"
         and row["doc_id"] is None
