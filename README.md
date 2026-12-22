@@ -92,6 +92,16 @@ pass/fail check for public reproduction or service health. Neither `run` nor
 `validate` invokes an evaluator. A controlled ranking update requires the
 [private metadata and lineage checks](<Supplementary Fig. 13-16/PhytoBench-Gene-for_plot/README.md#author-only-publication-refresh>).
 
+### 4. Audit claim-evidence bundles offline (C3 v2)
+
+Inspect the vendored `claim-evidence/v2` contract pack, reconstruct captured
+JSONL or raw JSON bundles, export two-stage blind adjudication sheets, and
+recompute claim-evidence metrics independently without Phytomni-Bot runtime
+imports or live services. Follow the
+[C3 v2 audit workflow](#claim-evidence-v2-audit-workflow) below. All bundled
+verification commands operate on synthetic or virtual offline fixtures; they do
+not perform real human adjudication, live API calls, or R runtime checks.
+
 ## Reference environment
 
 The formal runner targets Linux. The reference environment uses Ubuntu 24.04,
@@ -292,6 +302,271 @@ shareable status evidence, individually audited executed sources, and their publ
 input/manifest/lock provenance. Audit executed notebook outputs before sharing.
 Do not include private inputs, raw logs, backups, local plans or credentials.
 Local candidate preparation is not publication.
+
+## Claim-evidence v2 audit workflow
+
+The `claim-evidence/v2` audit scripts independently validate, reconstruct,
+blind, and recompute metrics from authorized exports against the read-only
+[vendored contract pack](tests/fixtures/contracts/bot/claim-evidence/v2/README.md)
+and its [semantics](tests/fixtures/contracts/bot/claim-evidence/v2/semantics.md)
+(`schema_version = 2`, status **Draft**, distinct from frozen `v1`).
+Implementations in [scripts/c3_contract.py](scripts/c3_contract.py),
+[scripts/c3_capture.py](scripts/c3_capture.py),
+[scripts/c3_blind.py](scripts/c3_blind.py), and
+[scripts/c3_metrics.py](scripts/c3_metrics.py) use only the Python standard
+library and local `scripts/` modules with zero Phytomni-Bot runtime imports.
+
+Commands below use `python` from the activated [reference environment](#reference-environment)
+(or substitute `.venv/bin/python`), with synthetic placeholder paths under
+`/tmp/c3-in`, `/tmp/c3-secrets`, and `/tmp/c3-out`. Output directories must be
+isolated outside the repository or under `local_exports/claim-verification/`
+(for `claim_verification.py`) or `local_exports/claim-metrics/` (for
+`report_claim_metrics.py`). Legacy v1 batch mode remains the default
+(`--mode legacy_v1`) in both entry points and rejects mixing legacy v1 flags
+with C3 v2 flags.
+
+### Verify the vendored contract pack
+
+Verify local pack file digests and `SOURCE.json` metadata with
+[scripts/vendor_contract.py](scripts/vendor_contract.py), then cross-check
+against the out-of-pack lock file `v2.lock.json`:
+
+```bash
+python scripts/vendor_contract.py check tests/fixtures/contracts/bot/claim-evidence/v2
+python -c "from pathlib import Path; from scripts.c3_contract import verify_vendored_pack; verify_vendored_pack(Path('tests/fixtures/contracts/bot/claim-evidence/v2'), Path('tests/fixtures/contracts/bot/claim-evidence/v2.lock.json'))"
+```
+
+The external lock check rejects symlink components, mismatched `SOURCE.json`
+or `MANIFEST.sha256` digests, and lock files placed inside the pack directory.
+
+### Reconstruct and pair captured records
+
+Run [scripts/claim_verification.py](scripts/claim_verification.py) in `c3_v2`
+mode (`--c3-action capture` is the default action when omitted) against a
+JSONL export or raw authorized JSON bundle and its locked capture registry:
+
+```bash
+python scripts/claim_verification.py --help
+python scripts/claim_verification.py \
+  --mode c3_v2 \
+  --c3-action capture \
+  --capture-input /tmp/c3-in/capture.jsonl \
+  --registry-json /tmp/c3-in/registry.json \
+  --output-dir /tmp/c3-out/capture
+```
+
+Capture reconstruction enforces:
+
+- **Strict v2 schema:** rejects legacy aliases (`claim_text`, `doc_version`,
+  `claims`, `evidence_excerpt`) and legacy v1 flags (`--claims-json`,
+  `--gene-categories`, `--crosswalk-path`).
+- **Multi-source provenance deduplication:** reconciles records arriving across
+  `stream`, `history`, and `raw_bundle` provenance scopes and preserves the
+  observed provenance list on each reconstructed record.
+- **Quarantine and unmatched reporting:** separates `unknown` records (such as
+  `unknown_question` or format errors), `conflicts` (such as
+  `identity_conflict`, `digest_mismatch`, `truncated_group`, or
+  `cross_scope_splice`), `rejected_supplements` (`supplement_mismatch`), and
+  `unmatched` registry slots (`missing_group` or `legacy_uncollected`) instead
+  of silently dropping or coercing them.
+- **Empty collected vs legacy uncollected states:** keeps empty collected
+  bundles (`bundle_state = "empty"`) distinct from legacy uncollected
+  envelopes (`bundle_state = "unverified"`, `status = "unverified"`,
+  `reason = "legacy_not_collected"`), which never imply `unsupported`.
+- **Primary-revision selection (S20):** selects the registered primary
+  `output_revision` while placing superseded revisions and draft-rebound
+  records in `archived` without overwriting the active primary record.
+- **Independent 1-to-1 supplement checks:** verifies each `supplement` record
+  against an intact initial parent on `parent_verification_id`,
+  `answer_identity`, `answer_sha256`, `parent_binding`, claim text and
+  qualifiers, unique `parent_claim_id` and `selected_occurrence_ids`, and
+  matching occurrence signatures.
+
+Outputs written to `--output-dir` are `c3_capture_result.json` and
+`c3_capture_provenance.json`.
+
+### Run two-stage blind adjudication and anti-leakage checks
+
+Blind adjudication separates occurrence-level original-citation review
+(Round 1, `round1_original/`) from claim-level factual correctness and
+interpretation validity review (Round 2, `round2_fact/`). Reviewer seats and
+exposure profiles are supplied via `--reviewer-config-json` (closed schema with
+`assignments`, `default_seats`, `reviewer_pool`, `reviewer_profiles`, and
+`disallowed_versions`), and optional untruncated authorized document texts are
+supplied via `--context-store-json`.
+
+Export Round 1 blind sheets (`sheet.json`, `sheet.tsv`) and an exclusive
+`0600` secret mapping outside the repository and disjoint from `--output-dir`:
+
+```bash
+python scripts/claim_verification.py \
+  --mode c3_v2 \
+  --c3-action blind_round1 \
+  --capture-input /tmp/c3-in/capture.jsonl \
+  --registry-json /tmp/c3-in/registry.json \
+  --reviewer-config-json /tmp/c3-in/reviewers.json \
+  --context-store-json /tmp/c3-in/context_store.json \
+  --secret-mapping-path /tmp/c3-secrets/round1_mapping.json \
+  --output-dir /tmp/c3-out/round1
+```
+
+After both independent reviewers and any required tie-breaker seal Round 1 into
+an external private lock file (created via `scripts.c3_blind.lock_round`),
+verify that lock and export Round 2 into a non-overlapping output directory
+with a distinct `0600` secret mapping:
+
+```bash
+python scripts/claim_verification.py \
+  --mode c3_v2 \
+  --c3-action open_round2 \
+  --capture-input /tmp/c3-in/capture.jsonl \
+  --registry-json /tmp/c3-in/registry.json \
+  --round1-lock-path /tmp/c3-secrets/round1_lock.json \
+  --round1-mapping-path /tmp/c3-secrets/round1_mapping.json \
+  --round1-sheet-path /tmp/c3-out/round1/round1_original/sheet.json \
+  --reviewer-config-json /tmp/c3-in/reviewers.json \
+  --context-store-json /tmp/c3-in/context_store.json \
+  --secret-mapping-path /tmp/c3-secrets/round2_mapping.json \
+  --output-dir /tmp/c3-out/round2
+```
+
+Once Round 2 is also sealed into its external lock file, unblind both rounds
+together (`--round1-sheet-path` and `--round2-sheet-path` are both required by
+the CLI so lock sheet digests are verified):
+
+```bash
+python scripts/claim_verification.py \
+  --mode c3_v2 \
+  --c3-action unblind \
+  --round1-lock-path /tmp/c3-secrets/round1_lock.json \
+  --round1-mapping-path /tmp/c3-secrets/round1_mapping.json \
+  --round1-sheet-path /tmp/c3-out/round1/round1_original/sheet.json \
+  --round2-lock-path /tmp/c3-secrets/round2_lock.json \
+  --round2-mapping-path /tmp/c3-secrets/round2_mapping.json \
+  --round2-sheet-path /tmp/c3-out/round2/round2_fact/sheet.json \
+  --output-dir /tmp/c3-out/unblind
+```
+
+Key anti-leakage safeguards:
+
+- **External secret mappings and allowlisted sheets:** each round generates
+  independent CSPRNG blind IDs, randomizes row and material ordering, uses
+  neutral placeholders for zero-citation items, writes the `0600` mapping
+  before sheets (cleaning up on failure), and omits model/run/evidence-status
+  identifiers from exported sheets.
+- **Symmetric 3-seat exposure checks:** validates three distinct reviewer seats
+  (`seat_a`, `seat_b`, `seat_tie`) against `seen_doc_versions`,
+  `visible_doc_versions`, cross-occurrence exposure, supplement versions, and
+  Round 2 `disallowed_versions`, failing closed if fewer than three
+  conflict-free reviewers remain.
+- **Full context beyond 280 Unicode code points:** delivers untruncated
+  authorized `full_text` content via `--context-store-json` with no snippet
+  fallback; items lacking sufficient authorized full context (or neutral
+  placeholders) must record `unjudgeable`.
+- **Cryptographically bound round locks:** binds each lock to the capture
+  batch digest, sheet digest, external mapping digest, dual submissions,
+  tie-breaker resolutions, and approval metadata, rejecting tampered locks,
+  swapped captures, reused reviewer identities, unresolved disagreements,
+  premature Round 2 openings, or premature unblinding.
+- **Virtual-only offline record:** `unblind` emits `adjudications.json` with
+  `is_virtual_record = true` and `c3_unblind_provenance.json`. Offline runs
+  exercise virtual/synthetic adjudication flows only and do not represent
+  completed real human adjudication.
+
+Legacy v1 claim verification remains available in default `--mode legacy_v1`
+with `--claims-json`, `--output-dir`, and optional `--gene-categories`,
+`--crosswalk-path`, and `--seed`.
+
+### Recompute claim-evidence metrics independently
+
+Use [scripts/report_claim_metrics.py](scripts/report_claim_metrics.py) with
+`--mode c3_v2` to recompute numerators, denominators, coverage scope, gap
+disclosures, paired supplement deltas, and (when supplied) verified virtual
+adjudication summaries directly from validated capture records:
+
+```bash
+python scripts/report_claim_metrics.py --help
+python scripts/report_claim_metrics.py \
+  --mode c3_v2 \
+  --capture-input /tmp/c3-in/capture.jsonl \
+  --registry-json /tmp/c3-in/registry.json \
+  --output-dir /tmp/c3-out/metrics
+```
+
+To include locked, unblinded adjudication outputs, pass the optional
+`--adjudications-json` flag:
+
+```bash
+python scripts/report_claim_metrics.py \
+  --mode c3_v2 \
+  --capture-input /tmp/c3-in/capture.jsonl \
+  --registry-json /tmp/c3-in/registry.json \
+  --adjudications-json /tmp/c3-out/unblind/adjudications.json \
+  --output-dir /tmp/c3-out/metrics-with-adjudications
+```
+
+Outputs written atomically via symlink-free reads are
+`c3_metrics_summary.json`, `c3_metrics_records.tsv`, and
+`c3_metrics_provenance.json`. Legacy v1 tabular reporting remains available in
+default `--mode legacy_v1` (`--claims`, `--preference`, `--similarity`,
+`--output-dir`, optional `--focal-model`, `--fdr-alpha`) and rejects mixing
+with C3 v2 flags.
+
+Reported metric semantics:
+
+- **Workflow completion (E1 and D32):** E1 (`no_checkable_material`) claims
+  stay in the in-scope target-claim denominator and are excluded from the
+  completion numerator (never emitted as `unsupported`). D32 claims (every
+  original citation confirmed inaccessible with non-blank
+  `inaccessible_reason`, `relation = null`) count in the completion numerator
+  when `check_status = "complete"` with no `incomplete_reason`, `unattempted`,
+  or `transient_failure` units; inconsistent `complete` claims fail closed.
+- **Original-citation support:** computed over the `occurrence_original_citation`
+  denominator (occurrence x citation). Disagreeing duplicate resolutions are
+  tracked as conflicted rather than awarding support, contradiction, or D32
+  completion. D32 citations stay in the original-citation denominator and
+  outside the support numerator. Traceable support (`doc_id`, paired
+  `version`/`version_source`, positive `version_byte_length` for
+  `content_hash`, and non-`unlocated` `locator`) is reported separately from
+  content support.
+- **Paired supplement isolation:** initial machine metrics exclude
+  `source_scope = "supplement"` rows. Paired supplement deltas require intact
+  initial parents and exclude inaccessible D32 baselines, undetermined items,
+  duplicate parent evidence rows, and occurrence scope drift.
+- **Extraction completeness vs human annotation recall:**
+  `extraction_processing_completeness` reports inventory traversal and primary
+  capture coverage with `semantic_recall_claimed: false`. Independent
+  `human_annotation_recall` requires a missed-claim inventory supplied via the
+  Python API `scripts.c3_metrics.summarize_capture(..., human_missed_claims=...)`;
+  otherwise it is withheld (`withheld_no_human_inventory`), and it is gated to
+  `NA` on incomplete capture inputs.
+- **Withholding factual accuracy without adjudications:** when
+  `--adjudications-json` is omitted, `human_adjudication` reports
+  `status: "withheld_no_human_adjudication"` with `NA` ratios and `null`
+  counts. When supplied, the file must pass strict closed-schema loading,
+  `is_virtual_record = true`, matching `batch_digest`, three distinct reviewer
+  seats, and `resolved_by` equal to `seat_tie` (on disagreement) or
+  `dual_agreement` (on agreement).
+- **`NA` on zero denominators and incomplete inputs:** zero denominators emit
+  `rate: null` and `display: "NA"` (`not_applicable_zero_denominator`).
+  Incomplete capture inputs switch `reporting_mode` to `"known_scope_only"`
+  and gate overall rates to `NA` while disclosing known counts and gap details.
+
+### Offline C3 verification and boundaries
+
+Run the targeted C3 suites and full non-R offline test suite from the
+repository root:
+
+```bash
+.venv/bin/python -m pytest -q tests/test_c3_contract.py tests/test_c3_capture.py tests/test_c3_blind.py tests/test_claim_metrics.py tests/test_claim_verification.py
+.venv/bin/python -m pytest tests/ -m 'not r_runtime' -q
+```
+
+These offline checks validate contract parsing, capture pairing, blind
+anti-leakage controls, and independent metric recomputation on synthetic and
+virtual fixtures only. They do **not** constitute completed real human
+adjudication, live Bot/Web API evaluation, model evaluation, or R runtime
+verification.
 
 ## Agent evaluation (not a figure)
 
