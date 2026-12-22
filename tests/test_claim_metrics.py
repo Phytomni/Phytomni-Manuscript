@@ -932,7 +932,7 @@ def test_c3_denominators() -> None:
     supp_m = summary["supplement_metrics"]
     assert supp_m["paired_supplement_delta"]["numerator"] == 1
     assert supp_m["paired_supplement_delta"]["denominator"] == 1
-    assert supp_m["supplement_supported_claim_ids"] == ["C-SUPP"]
+    assert supp_m["supplement_supported_claim_ids"] == ["ver-init:C-SUPP"]
     assert mm["counts"]["supported_claims"] == 2
 
     # Extraction processing completeness vs human annotation recall are strictly distinct.
@@ -1300,7 +1300,7 @@ def test_c3_paired_supplement_delta_design_section_6_1() -> None:
     assert sm["paired_supplement_delta"]["denominator"] == 1
     assert sm["paired_supplement_delta"]["rate"] == pytest.approx(0.0)
     assert sm["paired_supplement_delta"]["display"] == "0/1"
-    assert sm["supplement_supported_claim_ids"] == ["C-A"]
+    assert sm["supplement_supported_claim_ids"] == ["ver-init-s61:C-A"]
     assert summary["gaps"]["rejected_supplement_count"] == 1
 
 
@@ -1461,7 +1461,7 @@ def test_c3_human_adjudication_independent_from_machine(tmp_path: Path) -> None:
     from scripts import c3_capture
     from scripts import c3_metrics
 
-    answer_text = "Fact one [1]. Fact two [2]. Fact three."
+    answer_text = "Fact one [1]. Fact two [2]. Fact three. Fact four [4]. Fact five [5]."
     bundle = _make_bundle(
         answer_text=answer_text,
         answer_id="ans-hum",
@@ -1503,6 +1503,38 @@ def test_c3_human_adjudication_independent_from_machine(tmp_path: Path) -> None:
                     )
                 ],
             ),
+            _make_claim(
+                "C-4",
+                "Fact four.",
+                [
+                    _make_occ(
+                        answer_text,
+                        occurrence_id="occ-4",
+                        quote="Fact four [4].",
+                        original_citations=[
+                            _make_cit(
+                                "[4]",
+                                "doc-inc",
+                                accessibility="inaccessible",
+                                inaccessible_reason="paywall",
+                                relation=None,
+                            )
+                        ],
+                    )
+                ],
+            ),
+            _make_claim(
+                "C-5",
+                "Fact five.",
+                [
+                    _make_occ(
+                        answer_text,
+                        occurrence_id="occ-5",
+                        quote="Fact five [5].",
+                        original_citations=[_make_cit("[5]", "doc-insuff", relation="related_only")],
+                    )
+                ],
+            ),
         ],
         claim_evidence=[
             _make_row(
@@ -1527,6 +1559,14 @@ def test_c3_human_adjudication_independent_from_machine(tmp_path: Path) -> None:
                 doc_id=None,
                 relation="unsupported",
                 associations=[],
+            ),
+            _make_row(
+                "C-5",
+                "Fact five.",
+                doc_id="doc-insuff",
+                locator="p1:s5",
+                relation="related_only",
+                associations=[{"occurrence_id": "occ-5", "source_scope": "original_citation"}],
             ),
         ],
     )
@@ -1557,6 +1597,12 @@ def test_c3_human_adjudication_independent_from_machine(tmp_path: Path) -> None:
         c3_blind.round1_item_key(sample, "C-3", "occ-3"): c3_blind.SeatAssignment(
             seat_a="r1a-3", seat_b="r1b-3", seat_tie="r1t-3"
         ),
+        c3_blind.round1_item_key(sample, "C-4", "occ-4"): c3_blind.SeatAssignment(
+            seat_a="r1a-4", seat_b="r1b-4", seat_tie="r1t-4"
+        ),
+        c3_blind.round1_item_key(sample, "C-5", "occ-5"): c3_blind.SeatAssignment(
+            seat_a="r1a-5", seat_b="r1b-5", seat_tie="r1t-5"
+        ),
     }
     r1_pkg = c3_blind.build_original_sheet(
         capture,
@@ -1575,26 +1621,18 @@ def test_c3_human_adjudication_independent_from_machine(tmp_path: Path) -> None:
         for mat in item["materials"]:
             m_bid = mat["material_blind_id"]
             if not mat["has_original_citation"]:
-                r1_subs.append(
-                    c3_blind.RoundSubmission(
-                        blind_id=bid,
-                        material_blind_id=m_bid,
-                        reviewer_id=sa,
-                        accessibility="not_applicable",
-                        citation_relation="unjudgeable",
+                for rev in (sa, sb):
+                    r1_subs.append(
+                        c3_blind.RoundSubmission(
+                            blind_id=bid,
+                            material_blind_id=m_bid,
+                            reviewer_id=rev,
+                            accessibility="not_applicable",
+                            citation_relation="unjudgeable",
+                        )
                     )
-                )
-                r1_subs.append(
-                    c3_blind.RoundSubmission(
-                        blind_id=bid,
-                        material_blind_id=m_bid,
-                        reviewer_id=sb,
-                        accessibility="not_applicable",
-                        citation_relation="unjudgeable",
-                    )
-                )
             elif cid == "C-1":
-                # Deliberate disagreement resolved by tie-breaker as contradicts (opposite of machine supports!).
+                # Deliberate disagreement resolved by tie-breaker as contradicts.
                 r1_subs.append(
                     c3_blind.RoundSubmission(
                         blind_id=bid,
@@ -1623,6 +1661,30 @@ def test_c3_human_adjudication_independent_from_machine(tmp_path: Path) -> None:
                         reason="tie_resolved_contradicts",
                     )
                 )
+            elif cid == "C-4":
+                for rev in (sa, sb):
+                    r1_subs.append(
+                        c3_blind.RoundSubmission(
+                            blind_id=bid,
+                            material_blind_id=m_bid,
+                            reviewer_id=rev,
+                            accessibility="inaccessible",
+                            citation_relation="unjudgeable",
+                            reason="paywall_confirmed",
+                        )
+                    )
+            elif cid == "C-5":
+                for rev in (sa, sb):
+                    r1_subs.append(
+                        c3_blind.RoundSubmission(
+                            blind_id=bid,
+                            material_blind_id=m_bid,
+                            reviewer_id=rev,
+                            accessibility="unjudgeable",
+                            citation_relation="unjudgeable",
+                            reason="missing_full_context",
+                        )
+                    )
             else:
                 # C-2: human says supports (opposite of machine related_only!).
                 for rev in (sa, sb):
@@ -1663,12 +1725,39 @@ def test_c3_human_adjudication_independent_from_machine(tmp_path: Path) -> None:
     )
     r2_map = json.loads(r2_map_path.read_text(encoding="utf-8"))
     r2_subs = []
+    r2_ties = []
     for item in r2_map["items"]:
         bid = item["blind_id"]
         cid = item["claim_id"]
         if cid == "C-1":
-            fact_v, interp_v = "correct", "invalid"
-        elif cid == "C-2":
+            # Round 2 disagreement resolved by tie-breaker on interpretation_valid.
+            r2_subs.append(
+                c3_blind.RoundSubmission(
+                    blind_id=bid,
+                    reviewer_id="rev-a",
+                    factual_correctness="correct",
+                    interpretation_valid="valid",
+                )
+            )
+            r2_subs.append(
+                c3_blind.RoundSubmission(
+                    blind_id=bid,
+                    reviewer_id="rev-b",
+                    factual_correctness="correct",
+                    interpretation_valid="invalid",
+                )
+            )
+            r2_ties.append(
+                c3_blind.TieBreakerDecision(
+                    blind_id=bid,
+                    reviewer_id="rev-tie",
+                    factual_correctness="correct",
+                    interpretation_valid="invalid",
+                    reason="tie_resolved_interp_invalid",
+                )
+            )
+            continue
+        if cid == "C-2":
             fact_v, interp_v = "incorrect", "valid"
         else:
             fact_v, interp_v = "unjudgeable", "unjudgeable"
@@ -1684,6 +1773,7 @@ def test_c3_human_adjudication_independent_from_machine(tmp_path: Path) -> None:
     lock2 = c3_blind.lock_round(
         r2_pkg,
         submissions=r2_subs,
+        tie_breakers=r2_ties,
         approval_record={
             "approver_id": "auditor",
             "approved_at": "2026-12-22T00:01:00Z",
@@ -1714,23 +1804,41 @@ def test_c3_human_adjudication_independent_from_machine(tmp_path: Path) -> None:
     assert ha["batch_digest_verified"] is True
     assert ha["round1_original_citation_support"]["numerator"] == 1
     assert ha["round1_original_citation_support"]["denominator"] == 2
+    assert ha["round1_original_citation_support_all_cited"]["numerator"] == 1
+    assert ha["round1_original_citation_support_all_cited"]["denominator"] == 4
     assert ha["round1_disagreement_rate"]["numerator"] == 1
-    assert ha["round1_disagreement_rate"]["denominator"] == 3
+    assert ha["round1_disagreement_rate"]["denominator"] == 5
+    assert ha["counts"]["round1_tie_breaker_resolved"] == 1
+    assert ha["counts"]["round1_inaccessible"] == 1
+    assert ha["counts"]["round1_unjudgeable"] == 1
+    assert ha["counts"]["round1_unjudgeable_total"] == 2
     assert ha["round2_factual_accuracy"]["numerator"] == 1
     assert ha["round2_factual_accuracy"]["denominator"] == 2
     assert ha["round2_interpretation_validity"]["numerator"] == 1
     assert ha["round2_interpretation_validity"]["denominator"] == 2
-    assert ha["counts"]["round2_factual_unjudgeable"] == 1
-    assert ha["counts"]["round2_interpretation_unjudgeable"] == 1
+    assert ha["round2_disagreement_rate"]["numerator"] == 1
+    assert ha["round2_disagreement_rate"]["denominator"] == 5
+    assert ha["counts"]["round2_tie_breaker_resolved"] == 1
+    assert ha["counts"]["round2_factual_unjudgeable"] == 3
+    assert ha["counts"]["round2_interpretation_unjudgeable"] == 3
     assert ha["counts"]["round1_neutral_placeholders"] == 1
 
-    # Tampered batch_digest or non-virtual flag must be rejected.
+    # Tampered batch_digest, non-virtual flag, or inconsistent resolved_by must be rejected.
     bad_digest = dataclasses.replace(adj, batch_digest="0" * 64)
     with pytest.raises(ValueError, match="batch_digest"):
         c3_metrics.summarize_capture(capture, bad_digest)
     non_virtual = dataclasses.replace(adj, is_virtual_record=False)
     with pytest.raises(ValueError, match="virtual"):
         c3_metrics.summarize_capture(capture, non_virtual)
+    bad_resolved = dataclasses.replace(
+        adj,
+        original_citations=(
+            dataclasses.replace(adj.original_citations[0], resolved_by="wrong_seat"),
+            *adj.original_citations[1:],
+        ),
+    )
+    with pytest.raises(ValueError, match="resolved_by"):
+        c3_metrics.summarize_capture(capture, bad_resolved)
 
 
 def test_c3_incomplete_capture_reports_known_scope_only() -> None:
@@ -1998,6 +2106,42 @@ def test_c3_cli_mode_isolation_and_no_bot_imports(tmp_path: Path) -> None:
     assert summary_payload["schema_version"] == 2
     assert summary_payload["human_adjudication"]["round2_factual_accuracy"]["rate"] == pytest.approx(1.0)
     assert (out_dir / "c3_metrics_records.tsv").exists()
+    import csv
+    from scripts import c3_metrics
+
+    with (out_dir / "c3_metrics_records.tsv").open("r", encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle, delimiter="\t")
+        assert reader.fieldnames == list(c3_metrics.RECORDS_TSV_COLUMNS)
+        rows = list(reader)
+    assert len(rows) == 1
+    assert rows[0]["question_id"] == "Q-CLI"
+    assert rows[0]["verification_id"] == "ver-cli"
+    assert rows[0]["workflow_completion_display"] == "1/1"
+    assert rows[0]["original_citation_display"] == "1/1"
+
+    # Symlink inputs must fail closed before reading.
+    sym_cap = tmp_path / "sym_capture.jsonl"
+    sym_cap.symlink_to(cap_path)
+    sym_proc = subprocess.run(
+        [
+            PY_EXE,
+            str(REPO_ROOT / "scripts" / "report_claim_metrics.py"),
+            "--mode",
+            "c3_v2",
+            "--capture-input",
+            str(sym_cap),
+            "--registry-json",
+            str(reg_path),
+            "--output-dir",
+            str(tmp_path / "sym_out"),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert sym_proc.returncode != 0
+    assert "symbolic link" in sym_proc.stderr.lower() or "symlink" in sym_proc.stderr.lower() or "ValueError" in sym_proc.stderr
+
     prov = audit_common.load_strict_json_bytes(
         (out_dir / "c3_metrics_provenance.json").read_bytes()
     )
@@ -2050,3 +2194,669 @@ def test_c3_cli_mode_isolation_and_no_bot_imports(tmp_path: Path) -> None:
                     assert not alias.name.startswith(("mcp_server_phytomni", "mcp_client_phytomni"))
             elif isinstance(node, ast.ImportFrom) and node.module:
                 assert not node.module.startswith(("mcp_server_phytomni", "mcp_client_phytomni"))
+
+
+def test_c3_duplicate_conflicts_and_inconsistent_complete_fail_closed() -> None:
+    """Verify duplicate relation conflicts never award support/D32 and inconsistent complete claims fail closed."""
+    from scripts import c3_capture
+    from scripts import c3_metrics
+
+    answer_text = "Dup A [1]. Dup B [2]. Dup C [3]. Dup D [4]. Trans [5]. Unatt [6]. Reason [7]. Mixed [8]."
+    bundle = _make_bundle(
+        answer_text=answer_text,
+        answer_id="ans-fc",
+        verification_id="ver-fc",
+        incomplete_reason="sample_gap_recorded",
+        claim_inventory=[
+            _make_claim(
+                "C-SR",
+                "Supports vs related_only.",
+                [
+                    _make_occ(
+                        answer_text,
+                        occurrence_id="occ-sr",
+                        quote="Dup A [1].",
+                        original_citations=[
+                            _make_cit("[1]", "doc-1", relation="supports"),
+                            _make_cit("[1]", "doc-1", relation="related_only"),
+                        ],
+                    )
+                ],
+            ),
+            _make_claim(
+                "C-SN",
+                "Supports vs None.",
+                [
+                    _make_occ(
+                        answer_text,
+                        occurrence_id="occ-sn",
+                        quote="Dup B [2].",
+                        original_citations=[
+                            _make_cit("[2]", "doc-2", relation="supports"),
+                            _make_cit("[2]", "doc-2", relation=None),
+                        ],
+                    )
+                ],
+            ),
+            _make_claim(
+                "C-CR",
+                "Contradicts vs related_only.",
+                [
+                    _make_occ(
+                        answer_text,
+                        occurrence_id="occ-cr",
+                        quote="Dup C [3].",
+                        original_citations=[
+                            _make_cit("[3]", "doc-3", relation="contradicts"),
+                            _make_cit("[3]", "doc-3", relation="related_only"),
+                        ],
+                    )
+                ],
+            ),
+            _make_claim(
+                "C-AI",
+                "Accessible vs inaccessible.",
+                [
+                    _make_occ(
+                        answer_text,
+                        occurrence_id="occ-ai",
+                        quote="Dup D [4].",
+                        original_citations=[
+                            _make_cit("[4]", "doc-4", relation="supports"),
+                            _make_cit(
+                                "[4]",
+                                "doc-4",
+                                accessibility="inaccessible",
+                                inaccessible_reason="denied",
+                                relation=None,
+                            ),
+                        ],
+                    )
+                ],
+            ),
+            _make_claim(
+                "C-TR",
+                "Complete with transient failure.",
+                [
+                    _make_occ(
+                        answer_text,
+                        occurrence_id="occ-tr",
+                        quote="Trans [5].",
+                        original_citations=[
+                            _make_cit(
+                                "[5]",
+                                "doc-5",
+                                accessibility="transient_failure",
+                                relation=None,
+                            )
+                        ],
+                    )
+                ],
+                check_status="complete",
+            ),
+            _make_claim(
+                "C-UA",
+                "Complete with unattempted citation.",
+                [
+                    _make_occ(
+                        answer_text,
+                        occurrence_id="occ-ua",
+                        quote="Unatt [6].",
+                        original_citations=[
+                            _make_cit(
+                                "[6]",
+                                "doc-6",
+                                accessibility="unattempted",
+                                relation=None,
+                            )
+                        ],
+                    )
+                ],
+                check_status="complete",
+            ),
+            _make_claim(
+                "C-RS",
+                "Complete with incomplete_reason.",
+                [
+                    _make_occ(
+                        answer_text,
+                        occurrence_id="occ-rs",
+                        quote="Reason [7].",
+                        original_citations=[],
+                    )
+                ],
+                check_status="complete",
+                incomplete_reason="partial_batch",
+            ),
+            _make_claim(
+                "C-MX",
+                "Original supports vs row contradicts.",
+                [
+                    _make_occ(
+                        answer_text,
+                        occurrence_id="occ-mx",
+                        quote="Mixed [8].",
+                        original_citations=[_make_cit("[8]", "doc-8", relation="supports")],
+                    )
+                ],
+                check_status="complete",
+            ),
+        ],
+        claim_evidence=[
+            _make_row(
+                "C-MX",
+                "Original supports vs row contradicts.",
+                doc_id="doc-8-other",
+                locator="p2:s1",
+                relation="contradicts",
+                associations=[{"occurrence_id": "occ-mx", "source_scope": "same_round_other"}],
+            )
+        ],
+    )
+    capture = c3_capture.read_capture(
+        [_bundle_line(bundle)],
+        {"entries": [_registry_entry("Q-FC", "ans-fc")]},
+    )
+    summary = c3_metrics.summarize_capture(capture, None)
+    mm = summary["machine_metrics"]
+    counts = mm["counts"]
+    assert counts["original_citation_units_conflicted"] == 4
+    assert counts["original_citation_units_supported"] == 1  # only C-MX [8]
+    assert counts["original_citation_units_contradicts"] == 0
+    assert counts["original_citation_units_inaccessible"] == 0
+    assert counts["d32_inaccessible_completed_claims"] == 0
+    assert counts["inconsistent_complete_claims"] == 3
+    assert mm["check_workflow_completion"]["numerator"] == 5
+    assert mm["check_workflow_completion"]["denominator"] == 8
+    assert summary["scope"]["verification_complete"] is False
+    per_claim = {item["claim_id"]: item for item in summary["records"][0]["per_claim"]}
+    assert per_claim["C-MX"]["is_conflict"] is True
+    assert per_claim["C-MX"]["is_uncontested_supported"] is False
+    assert per_claim["C-TR"]["workflow_completed"] is False
+    assert per_claim["C-UA"]["workflow_completed"] is False
+    assert per_claim["C-RS"]["workflow_completed"] is False
+
+
+def test_c3_human_missed_claims_validation_and_gating() -> None:
+    """Verify human_missed_claims rejects malformed/duplicate/out-of-scope entries and gates incomplete captures."""
+    from scripts import c3_capture
+    from scripts import c3_metrics
+
+    answer_text = "Fact alpha."
+    complete_bundle = _make_bundle(
+        answer_text=answer_text,
+        answer_id="ans-m1",
+        verification_id="ver-m1",
+        claim_inventory=[
+            _make_claim(
+                "C-1",
+                "Fact alpha.",
+                [_make_occ(answer_text, occurrence_id="occ-1", quote="Fact alpha.")],
+            )
+        ],
+        claim_evidence=[],
+    )
+    cap = c3_capture.read_capture(
+        [_bundle_line(complete_bundle)],
+        {"entries": [_registry_entry("Q-M1", "ans-m1")]},
+    )
+
+    for bad_input in (
+        ["not-a-mapping"],
+        [{}],
+        [{"question_id": "Q-M1"}],
+        [{"question_id": "Q-OTHER", "description": "Wrong question"}],
+        [{"question_id": "Q-M1", "condition": "cond-B", "replicate_id": "rep-1", "description": "Wrong slot"}],
+        [{"question_id": "Q-M1", "claim_text": "legacy alias"}],
+        [
+            {"question_id": "Q-M1", "description": "Same missed claim"},
+            {"question_id": "Q-M1", "description": "Same missed claim"},
+        ],
+    ):
+        with pytest.raises(ValueError):
+            c3_metrics.summarize_capture(cap, None, human_missed_claims=bad_input)
+
+    inc_bundle = _make_bundle(
+        answer_text=answer_text,
+        answer_id="ans-m2",
+        verification_id="ver-m2",
+        inventory_status="incomplete",
+        verification_status="incomplete",
+        incomplete_reason="truncated_section",
+        claim_inventory=[
+            _make_claim(
+                "C-1",
+                "Fact alpha.",
+                [_make_occ(answer_text, occurrence_id="occ-1", quote="Fact alpha.")],
+            )
+        ],
+        claim_evidence=[],
+    )
+    inc_cap = c3_capture.read_capture(
+        [_bundle_line(inc_bundle)],
+        {"entries": [_registry_entry("Q-M2", "ans-m2")]},
+    )
+    inc_summary = c3_metrics.summarize_capture(
+        inc_cap,
+        None,
+        human_missed_claims=[{"question_id": "Q-M2", "description": "Missed claim"}],
+    )
+    recall = inc_summary["human_annotation_recall"]
+    assert recall["rate"] is None
+    assert recall["display"] == "NA"
+    assert recall["status"] == "known_scope_only_incomplete_input"
+
+
+def test_c3_paired_supplement_edge_cases() -> None:
+    """Verify paired supplement edge cases: inaccessible+related_only, scope drift, conflict parent, new conflicts, gating, and qualified IDs."""
+    from scripts import c3_capture
+    from scripts import c3_metrics
+
+    text_1 = "Inacc [1]. Drift A. Drift B. Conf parent. Supp parent. Unsupp conf."
+    sha_1 = _sha_text(text_1)
+    init_1 = _make_bundle(
+        answer_text=text_1,
+        answer_id="ans-pe1",
+        verification_id="ver-pe1",
+        claim_inventory=[
+            _make_claim(
+                "C-IR",
+                "Inaccessible with related_only.",
+                [
+                    _make_occ(
+                        text_1,
+                        occurrence_id="occ-ir",
+                        quote="Inacc [1].",
+                        original_citations=[
+                            _make_cit(
+                                "[1]",
+                                "doc-ir",
+                                accessibility="inaccessible",
+                                inaccessible_reason="denied",
+                                relation=None,
+                            )
+                        ],
+                    )
+                ],
+            ),
+            _make_claim(
+                "C-DR",
+                "Scope drift claim.",
+                [
+                    _make_occ(text_1, occurrence_id="occ-da", quote="Drift A.", section_id="sec-1"),
+                    _make_occ(text_1, occurrence_id="occ-db", quote="Drift B.", section_id="sec-2"),
+                ],
+            ),
+            _make_claim(
+                "C-CF",
+                "Conflicted parent claim.",
+                [_make_occ(text_1, occurrence_id="occ-cf", quote="Conf parent.")],
+                has_conflict=True,
+            ),
+            _make_claim(
+                "C-SP",
+                "Supported parent claim.",
+                [_make_occ(text_1, occurrence_id="occ-sp", quote="Supp parent.")],
+            ),
+            _make_claim(
+                "C-UC",
+                "Unsupported parent getting conflict.",
+                [_make_occ(text_1, occurrence_id="occ-uc", quote="Unsupp conf.")],
+            ),
+        ],
+        claim_evidence=[
+            _make_row(
+                "C-IR",
+                "Inaccessible with related_only.",
+                doc_id="doc-rel",
+                locator="p1:s1",
+                relation="related_only",
+                associations=[{"occurrence_id": "occ-ir", "source_scope": "same_round_other"}],
+            ),
+            _make_row("C-DR", "Scope drift claim.", doc_id=None, relation="unsupported"),
+            _make_row(
+                "C-CF",
+                "Conflicted parent claim.",
+                doc_id="doc-cf-s",
+                locator="p1:s1",
+                relation="supports",
+                associations=[{"occurrence_id": "occ-cf", "source_scope": "same_round_other"}],
+            ),
+            _make_row(
+                "C-CF",
+                "Conflicted parent claim.",
+                doc_id="doc-cf-c",
+                locator="p1:s2",
+                relation="contradicts",
+                associations=[{"occurrence_id": "occ-cf", "source_scope": "same_round_other"}],
+            ),
+            _make_row(
+                "C-SP",
+                "Supported parent claim.",
+                doc_id="doc-sp",
+                locator="p1:s1",
+                relation="supports",
+                associations=[{"occurrence_id": "occ-sp", "source_scope": "same_round_other"}],
+            ),
+            _make_row(
+                "C-UC",
+                "Unsupported parent getting conflict.",
+                doc_id=None,
+                relation="unsupported",
+            ),
+        ],
+    )
+    supp_1 = _make_bundle(
+        answer_text=text_1,
+        answer_id="ans-pe1",
+        verification_id="ver-ps1",
+        record_kind="supplement",
+        parent_verification_id="ver-pe1",
+        claim_inventory=[
+            _make_claim(
+                "S-IR",
+                "Inaccessible with related_only.",
+                [_make_occ(text_1, occurrence_id="occ-s-ir", quote="Inacc [1].")],
+                parent_binding={"parent_claim_id": "C-IR", "selected_occurrence_ids": ["occ-ir"], "answer_sha256": sha_1},
+            ),
+            _make_claim(
+                "S-DR",
+                "Scope drift claim.",
+                [_make_occ(text_1, occurrence_id="occ-s-da", quote="Drift A.", section_id="sec-1")],
+                parent_binding={"parent_claim_id": "C-DR", "selected_occurrence_ids": ["occ-da"], "answer_sha256": sha_1},
+            ),
+            _make_claim(
+                "S-CF",
+                "Conflicted parent claim.",
+                [_make_occ(text_1, occurrence_id="occ-s-cf", quote="Conf parent.")],
+                parent_binding={"parent_claim_id": "C-CF", "selected_occurrence_ids": ["occ-cf"], "answer_sha256": sha_1},
+            ),
+            _make_claim(
+                "S-SP",
+                "Supported parent claim.",
+                [_make_occ(text_1, occurrence_id="occ-s-sp", quote="Supp parent.")],
+                parent_binding={"parent_claim_id": "C-SP", "selected_occurrence_ids": ["occ-sp"], "answer_sha256": sha_1},
+            ),
+            _make_claim(
+                "S-UC",
+                "Unsupported parent getting conflict.",
+                [_make_occ(text_1, occurrence_id="occ-s-uc", quote="Unsupp conf.")],
+                has_conflict=True,
+                parent_binding={"parent_claim_id": "C-UC", "selected_occurrence_ids": ["occ-uc"], "answer_sha256": sha_1},
+            ),
+        ],
+        claim_evidence=[
+            _make_row(
+                "S-IR",
+                "Inaccessible with related_only.",
+                doc_id="doc-s-ir",
+                locator="p2:s1",
+                relation="supports",
+                associations=[{"occurrence_id": "occ-s-ir", "source_scope": "supplement"}],
+            ),
+            _make_row(
+                "S-DR",
+                "Scope drift claim.",
+                doc_id="doc-s-dr",
+                locator="p2:s1",
+                relation="supports",
+                associations=[{"occurrence_id": "occ-s-da", "source_scope": "supplement"}],
+            ),
+            _make_row(
+                "S-CF",
+                "Conflicted parent claim.",
+                doc_id="doc-s-cf",
+                locator="p2:s1",
+                relation="supports",
+                associations=[{"occurrence_id": "occ-s-cf", "source_scope": "supplement"}],
+            ),
+            _make_row(
+                "S-SP",
+                "Supported parent claim.",
+                doc_id="doc-s-sp",
+                locator="p2:s1",
+                relation="contradicts",
+                associations=[{"occurrence_id": "occ-s-sp", "source_scope": "supplement"}],
+            ),
+            _make_row(
+                "S-UC",
+                "Unsupported parent getting conflict.",
+                doc_id="doc-s-uc",
+                locator="p2:s1",
+                relation="supports",
+                associations=[{"occurrence_id": "occ-s-uc", "source_scope": "supplement"}],
+            ),
+        ],
+    )
+
+    # Two distinct questions sharing claim_id "C-1" must keep qualified IDs distinct.
+    t_shared = "Shared ID claim."
+    s_shared = _sha_text(t_shared)
+    q1_init = _make_bundle(
+        answer_text=t_shared,
+        answer_id="ans-q1",
+        verification_id="ver-q1",
+        claim_inventory=[_make_claim("C-1", "Shared ID claim.", [_make_occ(t_shared, occurrence_id="occ-q1", quote=t_shared)])],
+        claim_evidence=[_make_row("C-1", "Shared ID claim.", doc_id=None, relation="unsupported")],
+    )
+    q1_supp = _make_bundle(
+        answer_text=t_shared,
+        answer_id="ans-q1",
+        verification_id="ver-q1s",
+        record_kind="supplement",
+        parent_verification_id="ver-q1",
+        claim_inventory=[
+            _make_claim(
+                "S-1",
+                "Shared ID claim.",
+                [_make_occ(t_shared, occurrence_id="occ-q1s", quote=t_shared)],
+                parent_binding={"parent_claim_id": "C-1", "selected_occurrence_ids": ["occ-q1"], "answer_sha256": s_shared},
+            )
+        ],
+        claim_evidence=[
+            _make_row(
+                "S-1",
+                "Shared ID claim.",
+                doc_id="doc-q1",
+                locator="p1:s1",
+                relation="supports",
+                associations=[{"occurrence_id": "occ-q1s", "source_scope": "supplement"}],
+            )
+        ],
+    )
+    q2_init = _make_bundle(
+        answer_text=t_shared,
+        answer_id="ans-q2",
+        verification_id="ver-q2",
+        claim_inventory=[_make_claim("C-1", "Shared ID claim.", [_make_occ(t_shared, occurrence_id="occ-q2", quote=t_shared)])],
+        claim_evidence=[_make_row("C-1", "Shared ID claim.", doc_id=None, relation="unsupported")],
+    )
+    q2_supp = _make_bundle(
+        answer_text=t_shared,
+        answer_id="ans-q2",
+        verification_id="ver-q2s",
+        record_kind="supplement",
+        parent_verification_id="ver-q2",
+        inventory_status="incomplete",
+        verification_status="incomplete",
+        incomplete_reason="supp_partial",
+        claim_inventory=[
+            _make_claim(
+                "S-1",
+                "Shared ID claim.",
+                [_make_occ(t_shared, occurrence_id="occ-q2s", quote=t_shared)],
+                parent_binding={"parent_claim_id": "C-1", "selected_occurrence_ids": ["occ-q2"], "answer_sha256": s_shared},
+            )
+        ],
+        claim_evidence=[
+            _make_row(
+                "S-1",
+                "Shared ID claim.",
+                doc_id="doc-q2",
+                locator="p1:s1",
+                relation="supports",
+                associations=[{"occurrence_id": "occ-q2s", "source_scope": "supplement"}],
+            )
+        ],
+    )
+
+    cap = c3_capture.read_capture(
+        [
+            _bundle_line(init_1),
+            _bundle_line(supp_1),
+            _bundle_line(q1_init),
+            _bundle_line(q1_supp),
+            _bundle_line(q2_init),
+            _bundle_line(q2_supp),
+        ],
+        {
+            "entries": [
+                _registry_entry("Q-PE1", "ans-pe1"),
+                _registry_entry("Q-1", "ans-q1"),
+                _registry_entry("Q-2", "ans-q2"),
+            ]
+        },
+    )
+    sm = c3_metrics.summarize_capture(cap, None)["supplement_metrics"]
+    assert sm["parent_inaccessible_excluded_count"] == 1
+    assert sm["scope_drift_excluded_count"] == 1
+    assert "ver-pe1:C-DR" not in sm["supplement_supported_claim_ids"]
+    assert "ver-pe1:C-DR" not in sm["supplement_only_supported_claim_ids"]
+    assert "ver-pe1:C-CF" in sm["supplement_supported_claim_ids"]
+    assert "ver-pe1:C-CF" not in sm["supplement_only_supported_claim_ids"]
+    assert "ver-pe1:C-SP" in sm["paired_new_conflict_claim_ids"]
+    assert "ver-pe1:C-UC" in sm["paired_new_conflict_claim_ids"]
+    assert "ver-pe1:C-UC" not in sm["paired_newly_supported_claim_ids"]
+    assert sorted(sm["paired_newly_supported_claim_ids"]) == ["ver-q1:C-1", "ver-q2:C-1"]
+    by_supp = {item["verification_id"]: item["paired_supplement_delta"] for item in sm["by_supplement"]}
+    assert by_supp["ver-q2s"]["rate"] is None
+    assert by_supp["ver-q2s"]["status"] == "known_scope_only_incomplete_input"
+
+
+def test_c3_load_adjudications_rejects_invalid_inputs(tmp_path: Path) -> None:
+    """Verify strict Adjudications JSON loader rejects tampered metadata, bad enums, placeholders, and symlinks."""
+    from scripts import audit_common
+    from scripts import c3_metrics
+
+    valid: dict[str, Any] = {
+        "schema_version": 2,
+        "batch_digest": "a" * 64,
+        "round1_lock_digest": "b" * 64,
+        "round2_lock_digest": "c" * 64,
+        "is_virtual_record": True,
+        "original_citations": [
+            {
+                "question_id": "Q1",
+                "condition": "cond-A",
+                "replicate_id": "rep-1",
+                "verification_id": "ver-1",
+                "claim_id": "C-1",
+                "occurrence_id": "occ-1",
+                "has_original_citation": True,
+                "citation_ref": "[1]",
+                "doc_id": "doc-1",
+                "version": "v1",
+                "version_source": "upstream",
+                "context_status": "sufficient",
+                "accessibility": "accessible",
+                "citation_relation": "supports",
+                "disagreed": True,
+                "resolved_by": "seat-t",
+                "seat_a": "seat-a",
+                "seat_b": "seat-b",
+                "seat_tie": "seat-t",
+                "reason": "tie",
+            },
+            {
+                "question_id": "Q1",
+                "condition": "cond-A",
+                "replicate_id": "rep-1",
+                "verification_id": "ver-1",
+                "claim_id": "C-2",
+                "occurrence_id": "occ-2",
+                "has_original_citation": False,
+                "citation_ref": None,
+                "doc_id": None,
+                "version": None,
+                "version_source": None,
+                "context_status": "neutral_placeholder",
+                "accessibility": "not_applicable",
+                "citation_relation": "unjudgeable",
+                "disagreed": False,
+                "resolved_by": "dual_agreement",
+                "seat_a": "seat-a",
+                "seat_b": "seat-b",
+                "seat_tie": "seat-t",
+                "reason": "",
+            },
+        ],
+        "fact_adjudications": [
+            {
+                "question_id": "Q1",
+                "condition": "cond-A",
+                "replicate_id": "rep-1",
+                "verification_id": "ver-1",
+                "claim_id": "C-1",
+                "factual_correctness": "correct",
+                "interpretation_valid": "valid",
+                "context_status": "sufficient",
+                "disagreed": False,
+                "resolved_by": "dual_agreement",
+                "seat_a": "seat-a",
+                "seat_b": "seat-b",
+                "seat_tie": "seat-t",
+                "original_material_count": 1,
+                "same_round_other_material_count": 0,
+                "supplement_material_count": 0,
+                "reason": "",
+            }
+        ],
+        "denominators": {
+            "round1_units": 2,
+            "round1_citations_with_source": 1,
+            "round1_neutral_placeholders": 1,
+            "round1_disagreements": 1,
+            "round1_insufficient_context": 0,
+            "round2_claims": 1,
+            "round2_disagreements": 0,
+            "round2_unjudgeable_factual": 0,
+            "round2_unjudgeable_interpretation": 0,
+        },
+    }
+
+    ok_path = tmp_path / "valid_adj.json"
+    ok_path.write_bytes(audit_common.canonical_json_bytes(valid))
+    loaded = c3_metrics.load_adjudications_from_json(ok_path)
+    assert loaded.is_virtual_record is True
+
+    sym_path = tmp_path / "sym_adj.json"
+    sym_path.symlink_to(ok_path)
+    with pytest.raises(ValueError, match="symbolic link"):
+        c3_metrics.load_adjudications_from_json(sym_path)
+
+    import copy
+
+    def _mutate(fn: Any, idx: int) -> None:
+        bad = copy.deepcopy(valid)
+        fn(bad)
+        p = tmp_path / f"bad_{idx}.json"
+        p.write_bytes(audit_common.canonical_json_bytes(bad))
+        with pytest.raises(ValueError):
+            c3_metrics.load_adjudications_from_json(p)
+
+    _mutate(lambda d: d["original_citations"][0].__setitem__("context_status", "bogus"), 1)
+    _mutate(lambda d: d["original_citations"][0].__setitem__("resolved_by", "tie_breaker"), 2)
+    _mutate(lambda d: d["original_citations"][1].__setitem__("resolved_by", "seat-t"), 3)
+    _mutate(lambda d: d["denominators"].__setitem__("claims", 1), 4)
+    _mutate(lambda d: d["denominators"].__setitem__("round1_units", 99), 5)
+    _mutate(lambda d: d["original_citations"][0].__setitem__("seat_b", "seat-a"), 6)
+    _mutate(lambda d: d["original_citations"][1].__setitem__("accessibility", "accessible"), 7)
+    _mutate(
+        lambda d: d["original_citations"][0].update(
+            {"accessibility": "inaccessible", "citation_relation": "supports"}
+        ),
+        8,
+    )
+    _mutate(lambda d: d["original_citations"][0].__setitem__("version_source", None), 9)
+    _mutate(lambda d: d["original_citations"].append(copy.deepcopy(d["original_citations"][0])), 10)
+    _mutate(lambda d: d["fact_adjudications"].append(copy.deepcopy(d["fact_adjudications"][0])), 11)

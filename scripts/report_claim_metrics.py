@@ -1104,7 +1104,11 @@ def generate_c3_metrics_report(
     from scripts import c3_capture
     from scripts import c3_contract
     from scripts import c3_metrics
-    from scripts.audit_common import canonical_json_bytes, sha256_bytes
+    from scripts.audit_common import (
+        _atomic_write_bytes,
+        canonical_json_bytes,
+        sha256_bytes,
+    )
 
     input_paths = [capture_input, registry_json]
     if adjudications_json is not None:
@@ -1115,16 +1119,17 @@ def generate_c3_metrics_report(
         input_paths=input_paths,
     )
 
+    registry_bytes = c3_metrics.read_regular_file_bytes(registry_json)
     registry = c3_contract.parse_strict_json(
-        registry_json.read_bytes(), field_path="registry"
+        registry_bytes, field_path="registry"
     )
     if not isinstance(registry, Mapping):
         raise ValueError("C3 v2 registry JSON must be an object.")
+    capture_bytes = c3_metrics.read_regular_file_bytes(capture_input)
     if capture_input.suffix.lower() == ".json":
-        capture = c3_capture.read_capture([capture_input.read_bytes()], registry)
+        capture = c3_capture.read_capture([capture_bytes], registry)
     else:
-        with capture_input.open("rb") as handle:
-            capture = c3_capture.read_capture(handle, registry)
+        capture = c3_capture.read_capture(io.BytesIO(capture_bytes), registry)
 
     human = (
         None
@@ -1135,7 +1140,7 @@ def generate_c3_metrics_report(
 
     summary_bytes = canonical_json_bytes(summary) + b"\n"
     summary_path = isolated_dir / "c3_metrics_summary.json"
-    summary_path.write_bytes(summary_bytes)
+    _atomic_write_bytes(summary_path, summary_bytes)
 
     buf = io.StringIO()
     writer = csv.DictWriter(
@@ -1149,7 +1154,7 @@ def generate_c3_metrics_report(
         writer.writerow(row)
     records_bytes = buf.getvalue().encode("utf-8")
     records_path = isolated_dir / "c3_metrics_records.tsv"
-    records_path.write_bytes(records_bytes)
+    _atomic_write_bytes(records_path, records_bytes)
 
     source_sha: dict[str, Path | str] = {
         "capture_input": capture_input,

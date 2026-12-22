@@ -9,7 +9,9 @@ code, trusting pre-computed percentages, or emitting legacy v1 aliases.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+import os
 from pathlib import Path
+import stat
 import sys
 from typing import Any
 
@@ -83,6 +85,48 @@ _FACT_ADJ_KEYS: frozenset[str] = frozenset(
         "reason",
     }
 )
+
+_ADJ_DENOM_KEYS: frozenset[str] = frozenset(
+    {
+        "round1_units",
+        "round1_citations_with_source",
+        "round1_neutral_placeholders",
+        "round1_disagreements",
+        "round1_insufficient_context",
+        "round2_claims",
+        "round2_disagreements",
+        "round2_unjudgeable_factual",
+        "round2_unjudgeable_interpretation",
+    }
+)
+_VALID_CONTEXT_STATUSES: frozenset[str] = frozenset(
+    {
+        c3_blind.CONTEXT_SUFFICIENT,
+        c3_blind.CONTEXT_INSUFFICIENT,
+        c3_blind.CONTEXT_PLACEHOLDER,
+    }
+)
+_READ_REGULAR_FLAGS: int = (
+    os.O_RDONLY
+    | getattr(os, "O_NOFOLLOW", 0)
+    | getattr(os, "O_CLOEXEC", 0)
+)
+
+
+def read_regular_file_bytes(path: Path) -> bytes:
+    """Read bytes from a non-symlink regular file without following links."""
+    audit_common.reject_symlink_components(path)
+    lexical = audit_common.lexical_absolute(path)
+    fd = os.open(lexical, _READ_REGULAR_FLAGS)
+    try:
+        file_stat = os.fstat(fd)
+        if not stat.S_ISREG(file_stat.st_mode):
+            raise ValueError(f"Expected a regular file: {lexical}")
+        with os.fdopen(fd, "rb", closefd=False) as handle:
+            return handle.read()
+    finally:
+        os.close(fd)
+
 
 RECORDS_TSV_COLUMNS: tuple[str, ...] = (
     "question_id",
@@ -306,23 +350,18 @@ def _evaluate_original_citations(
         occ_id, cit_ref, doc_id, version, version_source = unit_key
         doc_k = (doc_id, version, version_source)
         access_vals = {e.get("accessibility") for e in entries}
-        rel_vals = {e.get("relation") for e in entries if e.get("relation")}
+        all_rel_vals = {e.get("relation") for e in entries}
+        non_null_rel_vals = {r for r in all_rel_vals if r is not None}
         ev_has_contradict = (occ_id, doc_k) in orig_ev_contradicts_by_occ_doc
         ev_has_support = (occ_id, doc_k) in orig_ev_supports_by_occ_doc
 
         is_unit_conflict = (
-            ("supports" in rel_vals and "contradicts" in rel_vals)
-            or ("supports" in rel_vals and ev_has_contradict)
+            len(all_rel_vals) > 1
             or len(access_vals) > 1
+            or ("supports" in non_null_rel_vals and ev_has_contradict)
         )
         if is_unit_conflict:
             conflicted_units += 1
-            if "inaccessible" in access_vals:
-                inaccessible_units += 1
-            if "unattempted" in access_vals:
-                unattempted_units += 1
-            if "transient_failure" in access_vals:
-                transient_units += 1
             continue
 
         acc = next(iter(access_vals))
@@ -366,10 +405,10 @@ def _evaluate_original_citations(
                 )
             continue
 
-        if "supports" in rel_vals:
+        if "supports" in non_null_rel_vals:
             supported_units += 1
             matched_supports_keys.add((occ_id, doc_k))
-        elif "contradicts" in rel_vals:
+        elif "contradicts" in non_null_rel_vals:
             contradicts_units += 1
             if ev_has_support:
                 discrepancies.append(
@@ -381,7 +420,7 @@ def _evaluate_original_citations(
                         "reason": "evidence_supports_contradicted_citation",
                     }
                 )
-        elif "related_only" in rel_vals:
+        elif "related_only" in non_null_rel_vals:
             related_only_units += 1
             if ev_has_support:
                 discrepancies.append(
@@ -494,9 +533,11 @@ def _evaluate_claim(
     orig_supported_claim = orig["supported_units"] > 0
 
     mixed_support_contradict = (
-        (has_supports and has_contradicts)
+        (
+            (has_supports or orig["supported_units"] > 0)
+            and (has_contradicts or orig["contradicts_units"] > 0)
+        )
         or (orig["conflicted_units"] > 0)
-        or (orig["supported_units"] > 0 and orig["contradicts_units"] > 0)
     )
     is_conflict = declared_conflict or mixed_support_contradict
     has_unverified_orig = (
@@ -504,14 +545,22 @@ def _evaluate_claim(
         or orig["unattempted_units"] > 0
         or orig["transient_failure_units"] > 0
     )
+    workflow_completed = (
+        check_status == "complete"
+        and incomplete_reason is None
+        and orig["unattempted_units"] == 0
+        and orig["transient_failure_units"] == 0
+    )
+    is_inconsistent_complete = check_status == "complete" and not workflow_completed
     is_d32_completed = (
-        check_status == "complete" and orig["inaccessible_units"] > 0
+        workflow_completed
+        and orig["inaccessible_units"] > 0
+        and orig["conflicted_units"] == 0
     )
     is_uncontested_supported = (
-        check_status == "complete"
+        workflow_completed
         and has_supports
         and not is_conflict
-        and incomplete_reason is None
         and not has_unverified_orig
     )
     has_any_evidence_or_orig_verdict = (
@@ -531,7 +580,8 @@ def _evaluate_claim(
         "scope_status": "in_scope",
         "check_status": check_status,
         "incomplete_reason": incomplete_reason,
-        "workflow_completed": check_status == "complete",
+        "workflow_completed": workflow_completed,
+        "is_inconsistent_complete": is_inconsistent_complete,
         "is_e1": check_status == "no_checkable_material",
         "is_d32_completed": is_d32_completed,
         "is_incomplete": check_status == "incomplete",
@@ -666,7 +716,7 @@ def _classify_parent_outcome(
     )
 
     if (has_inaccessible or has_unattempted_or_transient) and not (
-        has_supports or has_contradicts or has_related
+        has_supports or has_contradicts
     ):
         reason = (
             "parent_inaccessible_unverified"
@@ -838,22 +888,7 @@ def _compute_supplement_metrics(
             seen_parent_claims.add(pair_key)
 
             pc = parent_claims[p_cid]
-            p_rows = parent_ev_by_claim.get(p_cid, [])
-            s_rows = supp_ev_by_claim.get(str(sc["claim_id"]), [])
-            parent_ev_keys = {
-                k
-                for r in p_rows
-                if (k := _evidence_identity_key(r)) is not None
-            }
-            s_info = _classify_supplement_outcome(sc, s_rows, parent_ev_keys)
-            dup_parent_ev_count += s_info["duplicate_rows"]
-
-            parent_outcome, parent_excl = _classify_parent_outcome(pc, p_rows)
-            if s_info["has_any_supp_support"]:
-                supp_supported_ids.append(p_cid)
-                if parent_outcome != "supported":
-                    supp_only_supported_ids.append(p_cid)
-
+            qualified_id = f"{parent.verification_id}:{p_cid}"
             all_parent_occs = {
                 str(o["occurrence_id"]) for o in pc.get("occurrences", ())
             }
@@ -865,10 +900,35 @@ def _compute_supplement_metrics(
                         "supplement_verification_id": supp.verification_id,
                         "parent_verification_id": parent.verification_id,
                         "parent_claim_id": p_cid,
+                        "qualified_claim_id": qualified_id,
                         "reason": "occurrence_scope_drift",
                     }
                 )
                 continue
+
+            p_rows = parent_ev_by_claim.get(p_cid, [])
+            s_rows = supp_ev_by_claim.get(str(sc["claim_id"]), [])
+            parent_ev_keys = {
+                k
+                for r in p_rows
+                if (k := _evidence_identity_key(r)) is not None
+            }
+            s_info = _classify_supplement_outcome(sc, s_rows, parent_ev_keys)
+            dup_parent_ev_count += s_info["duplicate_rows"]
+
+            parent_outcome, parent_excl = _classify_parent_outcome(pc, p_rows)
+            parent_had_any_support = any(
+                r.get("relation") == "supports" for r in p_rows
+            ) or any(
+                cit.get("accessibility") == "accessible"
+                and cit.get("relation") == "supports"
+                for occ in pc.get("occurrences", ())
+                for cit in occ.get("original_citations", ())
+            )
+            if s_info["has_any_supp_support"]:
+                supp_supported_ids.append(qualified_id)
+                if not parent_had_any_support:
+                    supp_only_supported_ids.append(qualified_id)
 
             if parent_excl is not None:
                 if parent_outcome == "inaccessible_unverified":
@@ -880,6 +940,7 @@ def _compute_supplement_metrics(
                         "supplement_verification_id": supp.verification_id,
                         "parent_verification_id": parent.verification_id,
                         "parent_claim_id": p_cid,
+                        "qualified_claim_id": qualified_id,
                         "reason": parent_excl,
                     }
                 )
@@ -892,6 +953,7 @@ def _compute_supplement_metrics(
                         "supplement_verification_id": supp.verification_id,
                         "parent_verification_id": parent.verification_id,
                         "parent_claim_id": p_cid,
+                        "qualified_claim_id": qualified_id,
                         "reason": s_info["exclude_reason"],
                     }
                 )
@@ -900,15 +962,29 @@ def _compute_supplement_metrics(
             comparable_count += 1
             supp_comp += 1
             if (
+                parent_outcome == "supported"
+                and s_info["has_new_supp_contradict"]
+            ):
+                new_conflict_ids.append(qualified_id)
+            elif (
                 parent_outcome in ("unsupported", "related_only", "contradicts")
                 and s_info["has_new_supp_support"]
             ):
-                if parent_outcome == "contradicts" or s_info["has_new_supp_contradict"]:
-                    new_conflict_ids.append(p_cid)
+                if (
+                    parent_outcome == "contradicts"
+                    or s_info["has_new_supp_contradict"]
+                    or s_info["outcome"] == "conflict"
+                ):
+                    new_conflict_ids.append(qualified_id)
                 else:
-                    newly_supported_ids.append(p_cid)
+                    newly_supported_ids.append(qualified_id)
                     supp_new += 1
 
+        pair_gate = (
+            gate_incomplete
+            or parent.inventory_status != "complete"
+            or supp.inventory_status != "complete"
+        )
         by_supplement.append(
             {
                 "verification_id": supp.verification_id,
@@ -917,6 +993,7 @@ def _compute_supplement_metrics(
                     supp_new,
                     supp_comp,
                     unit="comparable_paired_claim",
+                    gate_incomplete=pair_gate,
                 ),
             }
         )
@@ -952,8 +1029,11 @@ def _compute_supplement_metrics(
 
 
 def _compute_human_annotation_recall(
+    capture: c3_capture.CaptureResult,
     total_primary_claims: int,
     human_missed_claims: Sequence[Mapping[str, Any]] | None,
+    *,
+    gate_incomplete: bool,
 ) -> dict[str, Any]:
     if human_missed_claims is None:
         return _ratio(
@@ -966,11 +1046,72 @@ def _compute_human_annotation_recall(
         human_missed_claims, Sequence
     ):
         raise ValueError("human_missed_claims must be a sequence of mappings.")
+    valid_qids = {s.question_id for s in capture.samples}
+    valid_slots = {s.primary_sample_key for s in capture.samples}
+    seen_keys: set[tuple[Any, ...]] = set()
+    for idx, entry in enumerate(human_missed_claims):
+        if not isinstance(entry, Mapping):
+            raise ValueError(
+                f"human_missed_claims[{idx}] must be a mapping."
+            )
+        for key in entry:
+            if key in c3.LEGACY_ALIASES:
+                raise ValueError(
+                    f"human_missed_claims[{idx}] contains legacy alias: {key!r}"
+                )
+        qid = _req_str(
+            entry.get("question_id"), f"human_missed_claims[{idx}].question_id"
+        )
+        if qid not in valid_qids:
+            raise ValueError(
+                f"human_missed_claims[{idx}].question_id {qid!r} is outside "
+                "audited capture scope."
+            )
+        cond_raw = entry.get("condition")
+        rep_raw = entry.get("replicate_id")
+        cond: str | None = None
+        rep: str | None = None
+        if cond_raw is not None or rep_raw is not None:
+            cond = _req_str(cond_raw, f"human_missed_claims[{idx}].condition")
+            rep = _req_str(rep_raw, f"human_missed_claims[{idx}].replicate_id")
+            if (qid, cond, rep) not in valid_slots:
+                raise ValueError(
+                    f"human_missed_claims[{idx}] slot {(qid, cond, rep)!r} "
+                    "is outside audited capture scope."
+                )
+        missed_id = entry.get("missed_claim_id")
+        desc = entry.get("description")
+        text = entry.get("text")
+        if missed_id is not None:
+            missed_id = _req_str(
+                missed_id, f"human_missed_claims[{idx}].missed_claim_id"
+            )
+        label_val = desc if desc is not None else text
+        if label_val is not None:
+            label_val = _req_str(
+                label_val, f"human_missed_claims[{idx}] description/text"
+            )
+        if missed_id is None and label_val is None:
+            raise ValueError(
+                f"human_missed_claims[{idx}] requires non-blank description, "
+                "text, or missed_claim_id."
+            )
+        dedup_key = (
+            (qid, cond, rep, "id", missed_id)
+            if missed_id is not None
+            else (qid, cond, rep, "label", label_val)
+        )
+        if dedup_key in seen_keys:
+            raise ValueError(
+                f"Duplicate entry in human_missed_claims at index {idx}."
+            )
+        seen_keys.add(dedup_key)
     missed_count = len(human_missed_claims)
     return _ratio(
         total_primary_claims,
         total_primary_claims + missed_count,
         unit="claim",
+        gate_incomplete=gate_incomplete,
     )
 
 
@@ -1028,6 +1169,7 @@ def _withheld_human_section(recall_ratio: dict[str, Any]) -> dict[str, Any]:
             "round1_related_only": None,
             "round1_inaccessible": None,
             "round1_unjudgeable": None,
+            "round1_unjudgeable_total": None,
             "round1_insufficient_context": None,
             "round1_disagreements": None,
             "round1_tie_breaker_resolved": None,
@@ -1046,6 +1188,28 @@ def _withheld_human_section(recall_ratio: dict[str, Any]) -> dict[str, Any]:
         },
         "human_annotation_recall": recall_ratio,
     }
+
+
+def _validate_seat_resolution(
+    *,
+    seat_a: str,
+    seat_b: str,
+    seat_tie: str,
+    disagreed: bool,
+    resolved_by: str,
+    label: str,
+) -> None:
+    if len({seat_a, seat_b, seat_tie}) != 3:
+        raise ValueError(f"{label} requires three distinct reviewer seats.")
+    if disagreed:
+        if resolved_by != seat_tie:
+            raise ValueError(
+                f"{label} disagreed item must have resolved_by == seat_tie."
+            )
+    elif resolved_by != "dual_agreement":
+        raise ValueError(
+            f"{label} agreeing item must have resolved_by == 'dual_agreement'."
+        )
 
 
 def _compute_human_adjudication(
@@ -1068,6 +1232,15 @@ def _compute_human_adjudication(
         )
 
     r1 = human.original_citations
+    for idx, item in enumerate(r1):
+        _validate_seat_resolution(
+            seat_a=item.seat_a,
+            seat_b=item.seat_b,
+            seat_tie=item.seat_tie,
+            disagreed=item.disagreed,
+            resolved_by=item.resolved_by,
+            label=f"original_citations[{idx}]",
+        )
     with_source = [item for item in r1 if item.has_original_citation]
     neutral_n = sum(1 for item in r1 if not item.has_original_citation)
     r1_inaccessible = sum(
@@ -1076,9 +1249,13 @@ def _compute_human_adjudication(
     r1_unjudgeable = sum(
         1
         for item in with_source
-        if item.citation_relation == "unjudgeable"
-        or item.accessibility == "unjudgeable"
+        if item.accessibility != "inaccessible"
+        and (
+            item.citation_relation == "unjudgeable"
+            or item.accessibility == "unjudgeable"
+        )
     )
+    r1_unjudgeable_total = r1_inaccessible + r1_unjudgeable
     r1_judgeable = [
         item
         for item in with_source
@@ -1100,9 +1277,22 @@ def _compute_human_adjudication(
         if item.context_status == c3_blind.CONTEXT_INSUFFICIENT
     )
     r1_disagreed = sum(1 for item in r1 if item.disagreed)
-    r1_tie = sum(1 for item in r1 if item.resolved_by == "tie_breaker")
+    r1_tie = sum(
+        1
+        for item in r1
+        if item.disagreed and item.resolved_by == item.seat_tie
+    )
 
     r2 = human.fact_adjudications
+    for idx, item in enumerate(r2):
+        _validate_seat_resolution(
+            seat_a=item.seat_a,
+            seat_b=item.seat_b,
+            seat_tie=item.seat_tie,
+            disagreed=item.disagreed,
+            resolved_by=item.resolved_by,
+            label=f"fact_adjudications[{idx}]",
+        )
     f_judgeable = [
         item
         for item in r2
@@ -1138,7 +1328,11 @@ def _compute_human_adjudication(
         if item.context_status == c3_blind.CONTEXT_INSUFFICIENT
     )
     r2_disagreed = sum(1 for item in r2 if item.disagreed)
-    r2_tie = sum(1 for item in r2 if item.resolved_by == "tie_breaker")
+    r2_tie = sum(
+        1
+        for item in r2
+        if item.disagreed and item.resolved_by == item.seat_tie
+    )
 
     return {
         "status": "verified_virtual_adjudications",
@@ -1186,6 +1380,7 @@ def _compute_human_adjudication(
             "round1_related_only": r1_related,
             "round1_inaccessible": r1_inaccessible,
             "round1_unjudgeable": r1_unjudgeable,
+            "round1_unjudgeable_total": r1_unjudgeable_total,
             "round1_insufficient_context": r1_insuff_ctx,
             "round1_disagreements": r1_disagreed,
             "round1_tie_breaker_resolved": r1_tie,
@@ -1246,7 +1441,9 @@ def _req_bool(value: Any, label: str) -> bool:
 
 def load_adjudications_from_json(path: Path) -> c3_blind.Adjudications:
     """Strictly load unblinded Adjudications JSON emitted by c3_blind."""
-    parsed = c3.parse_strict_json(path.read_bytes(), field_path="adjudications")
+    parsed = c3.parse_strict_json(
+        read_regular_file_bytes(path), field_path="adjudications"
+    )
     top = _check_closed_mapping(parsed, _ADJ_TOP_KEYS, "adjudications")
     schema_ver = top["schema_version"]
     if (
@@ -1265,107 +1462,253 @@ def load_adjudications_from_json(path: Path) -> c3_blind.Adjudications:
 
     raw_orig = top["original_citations"]
     raw_fact = top["fact_adjudications"]
-    raw_denoms = top["denominators"]
+    raw_denoms = _check_closed_mapping(
+        top["denominators"], _ADJ_DENOM_KEYS, "adjudications.denominators"
+    )
     if not isinstance(raw_orig, list) or not isinstance(raw_fact, list):
         raise ValueError("Adjudications tables must be JSON arrays.")
-    if not isinstance(raw_denoms, Mapping):
-        raise ValueError("Adjudications denominators must be a JSON object.")
     clean_denoms: dict[str, int] = {}
     for key, val in raw_denoms.items():
-        if not isinstance(key, str) or not _is_nonneg_int(val):
+        if not _is_nonneg_int(val):
             raise ValueError(f"Invalid denominator entry for {key!r}.")
         clean_denoms[key] = val
 
     orig_items: list[c3_blind.OriginalCitationAdjudication] = []
+    seen_orig_keys: set[tuple[Any, ...]] = set()
     for idx, entry in enumerate(raw_orig):
-        item = _check_closed_mapping(
-            entry, _ORIG_ADJ_KEYS, f"original_citations[{idx}]"
+        label = f"original_citations[{idx}]"
+        item = _check_closed_mapping(entry, _ORIG_ADJ_KEYS, label)
+        q_id = _req_str(item["question_id"], f"{label}.question_id")
+        cond = _req_str(item["condition"], f"{label}.condition")
+        rep = _req_str(item["replicate_id"], f"{label}.replicate_id")
+        ver_id = _req_opt_str(item["verification_id"], f"{label}.verification_id")
+        c_id = _req_str(item["claim_id"], f"{label}.claim_id")
+        o_id = _req_str(item["occurrence_id"], f"{label}.occurrence_id")
+        has_cit = _req_bool(
+            item["has_original_citation"], f"{label}.has_original_citation"
         )
-        acc = _req_str(item["accessibility"], f"original_citations[{idx}].accessibility")
-        rel = _req_str(
-            item["citation_relation"], f"original_citations[{idx}].citation_relation"
+        cit_ref = _req_opt_str(item["citation_ref"], f"{label}.citation_ref")
+        doc_id = _req_opt_str(item["doc_id"], f"{label}.doc_id")
+        version = _req_opt_str(item["version"], f"{label}.version")
+        version_source = _req_opt_str(
+            item["version_source"], f"{label}.version_source"
         )
+        if (version is None) != (version_source is None):
+            raise ValueError(
+                f"{label} version and version_source must both be set or null."
+            )
+        if version is not None and not version.strip():
+            raise ValueError(f"{label}.version must be non-blank.")
+        if version_source is not None and not version_source.strip():
+            raise ValueError(f"{label}.version_source must be non-blank.")
+        ctx_status = _req_str(item["context_status"], f"{label}.context_status")
+        if ctx_status not in _VALID_CONTEXT_STATUSES:
+            raise ValueError(f"Invalid Round 1 context_status: {ctx_status!r}")
+        acc = _req_str(item["accessibility"], f"{label}.accessibility")
+        rel = _req_str(item["citation_relation"], f"{label}.citation_relation")
         if acc not in c3_blind.VALID_R1_ACCESSIBILITY:
             raise ValueError(f"Invalid Round 1 accessibility: {acc!r}")
         if rel not in c3_blind.VALID_R1_RELATIONS:
             raise ValueError(f"Invalid Round 1 citation_relation: {rel!r}")
-        if not isinstance(item["reason"], str):
-            raise ValueError(f"original_citations[{idx}].reason must be string.")
+        reason = item["reason"]
+        if not isinstance(reason, str):
+            raise ValueError(f"{label}.reason must be string.")
+        if not has_cit:
+            if (
+                ctx_status != c3_blind.CONTEXT_PLACEHOLDER
+                or cit_ref is not None
+                or doc_id is not None
+                or version is not None
+                or version_source is not None
+                or acc != "not_applicable"
+                or rel != "unjudgeable"
+            ):
+                raise ValueError(
+                    f"{label} neutral placeholder violates invariants."
+                )
+        else:
+            if ctx_status == c3_blind.CONTEXT_PLACEHOLDER:
+                raise ValueError(
+                    f"{label} cited item cannot use neutral_placeholder."
+                )
+            if doc_id is None or not doc_id.strip():
+                raise ValueError(
+                    f"{label} cited item requires non-blank doc_id."
+                )
+            if ctx_status == c3_blind.CONTEXT_INSUFFICIENT:
+                if rel != "unjudgeable" or not reason.strip():
+                    raise ValueError(
+                        f"{label} insufficient_context requires unjudgeable "
+                        "relation and non-blank reason."
+                    )
+            elif (
+                acc in ("inaccessible", "unjudgeable")
+                and rel != "unjudgeable"
+            ):
+                raise ValueError(
+                    f"{label} non-accessible citation must keep relation "
+                    "'unjudgeable'."
+                )
+        disagreed = _req_bool(item["disagreed"], f"{label}.disagreed")
+        resolved_by = _req_str(item["resolved_by"], f"{label}.resolved_by")
+        seat_a = _req_str(item["seat_a"], f"{label}.seat_a")
+        seat_b = _req_str(item["seat_b"], f"{label}.seat_b")
+        seat_tie = _req_str(item["seat_tie"], f"{label}.seat_tie")
+        _validate_seat_resolution(
+            seat_a=seat_a,
+            seat_b=seat_b,
+            seat_tie=seat_tie,
+            disagreed=disagreed,
+            resolved_by=resolved_by,
+            label=label,
+        )
+        unit_key = (
+            q_id,
+            cond,
+            rep,
+            ver_id,
+            c_id,
+            o_id,
+            cit_ref,
+            doc_id,
+            version,
+            version_source,
+        )
+        if unit_key in seen_orig_keys:
+            raise ValueError(f"Duplicate Round 1 unit in {label}.")
+        seen_orig_keys.add(unit_key)
         orig_items.append(
             c3_blind.OriginalCitationAdjudication(
-                question_id=_req_str(item["question_id"], "question_id"),
-                condition=_req_str(item["condition"], "condition"),
-                replicate_id=_req_str(item["replicate_id"], "replicate_id"),
-                verification_id=_req_opt_str(item["verification_id"], "verification_id"),
-                claim_id=_req_str(item["claim_id"], "claim_id"),
-                occurrence_id=_req_str(item["occurrence_id"], "occurrence_id"),
-                has_original_citation=_req_bool(
-                    item["has_original_citation"], "has_original_citation"
-                ),
-                citation_ref=_req_opt_str(item["citation_ref"], "citation_ref"),
-                doc_id=_req_opt_str(item["doc_id"], "doc_id"),
-                version=_req_opt_str(item["version"], "version"),
-                version_source=_req_opt_str(item["version_source"], "version_source"),
-                context_status=_req_str(item["context_status"], "context_status"),
+                question_id=q_id,
+                condition=cond,
+                replicate_id=rep,
+                verification_id=ver_id,
+                claim_id=c_id,
+                occurrence_id=o_id,
+                has_original_citation=has_cit,
+                citation_ref=cit_ref,
+                doc_id=doc_id,
+                version=version,
+                version_source=version_source,
+                context_status=ctx_status,
                 accessibility=acc,
                 citation_relation=rel,
-                disagreed=_req_bool(item["disagreed"], "disagreed"),
-                resolved_by=_req_str(item["resolved_by"], "resolved_by"),
-                seat_a=_req_str(item["seat_a"], "seat_a"),
-                seat_b=_req_str(item["seat_b"], "seat_b"),
-                seat_tie=_req_str(item["seat_tie"], "seat_tie"),
-                reason=item["reason"],
+                disagreed=disagreed,
+                resolved_by=resolved_by,
+                seat_a=seat_a,
+                seat_b=seat_b,
+                seat_tie=seat_tie,
+                reason=reason,
             )
         )
 
     fact_items: list[c3_blind.FactAdjudication] = []
+    seen_fact_keys: set[tuple[Any, ...]] = set()
     for idx, entry in enumerate(raw_fact):
-        item = _check_closed_mapping(
-            entry, _FACT_ADJ_KEYS, f"fact_adjudications[{idx}]"
-        )
+        label = f"fact_adjudications[{idx}]"
+        item = _check_closed_mapping(entry, _FACT_ADJ_KEYS, label)
+        q_id = _req_str(item["question_id"], f"{label}.question_id")
+        cond = _req_str(item["condition"], f"{label}.condition")
+        rep = _req_str(item["replicate_id"], f"{label}.replicate_id")
+        ver_id = _req_opt_str(item["verification_id"], f"{label}.verification_id")
+        c_id = _req_str(item["claim_id"], f"{label}.claim_id")
+        ctx_status = _req_str(item["context_status"], f"{label}.context_status")
+        if ctx_status not in _VALID_CONTEXT_STATUSES:
+            raise ValueError(f"Invalid Round 2 context_status: {ctx_status!r}")
         factual = _req_str(
-            item["factual_correctness"], f"fact_adjudications[{idx}].factual_correctness"
+            item["factual_correctness"], f"{label}.factual_correctness"
         )
         interp = _req_str(
-            item["interpretation_valid"], f"fact_adjudications[{idx}].interpretation_valid"
+            item["interpretation_valid"], f"{label}.interpretation_valid"
         )
         if factual not in c3_blind.VALID_R2_FACTUAL:
             raise ValueError(f"Invalid Round 2 factual_correctness: {factual!r}")
         if interp not in c3_blind.VALID_R2_INTERPRETATION:
             raise ValueError(f"Invalid Round 2 interpretation_valid: {interp!r}")
-        if not isinstance(item["reason"], str):
-            raise ValueError(f"fact_adjudications[{idx}].reason must be string.")
+        if ctx_status in (
+            c3_blind.CONTEXT_PLACEHOLDER,
+            c3_blind.CONTEXT_INSUFFICIENT,
+        ) and (factual != "unjudgeable" or interp != "unjudgeable"):
+            raise ValueError(
+                f"{label} without sufficient context must record unjudgeable."
+            )
+        reason = item["reason"]
+        if not isinstance(reason, str):
+            raise ValueError(f"{label}.reason must be string.")
+        disagreed = _req_bool(item["disagreed"], f"{label}.disagreed")
+        resolved_by = _req_str(item["resolved_by"], f"{label}.resolved_by")
+        seat_a = _req_str(item["seat_a"], f"{label}.seat_a")
+        seat_b = _req_str(item["seat_b"], f"{label}.seat_b")
+        seat_tie = _req_str(item["seat_tie"], f"{label}.seat_tie")
+        _validate_seat_resolution(
+            seat_a=seat_a,
+            seat_b=seat_b,
+            seat_tie=seat_tie,
+            disagreed=disagreed,
+            resolved_by=resolved_by,
+            label=label,
+        )
         for count_field in (
             "original_material_count",
             "same_round_other_material_count",
             "supplement_material_count",
         ):
             if not _is_nonneg_int(item[count_field]):
-                raise ValueError(
-                    f"fact_adjudications[{idx}].{count_field} must be int >= 0."
-                )
+                raise ValueError(f"{label}.{count_field} must be int >= 0.")
+        fact_key = (q_id, cond, rep, ver_id, c_id)
+        if fact_key in seen_fact_keys:
+            raise ValueError(f"Duplicate Round 2 claim in {label}.")
+        seen_fact_keys.add(fact_key)
         fact_items.append(
             c3_blind.FactAdjudication(
-                question_id=_req_str(item["question_id"], "question_id"),
-                condition=_req_str(item["condition"], "condition"),
-                replicate_id=_req_str(item["replicate_id"], "replicate_id"),
-                verification_id=_req_opt_str(item["verification_id"], "verification_id"),
-                claim_id=_req_str(item["claim_id"], "claim_id"),
+                question_id=q_id,
+                condition=cond,
+                replicate_id=rep,
+                verification_id=ver_id,
+                claim_id=c_id,
                 factual_correctness=factual,
                 interpretation_valid=interp,
-                context_status=_req_str(item["context_status"], "context_status"),
-                disagreed=_req_bool(item["disagreed"], "disagreed"),
-                resolved_by=_req_str(item["resolved_by"], "resolved_by"),
-                seat_a=_req_str(item["seat_a"], "seat_a"),
-                seat_b=_req_str(item["seat_b"], "seat_b"),
-                seat_tie=_req_str(item["seat_tie"], "seat_tie"),
+                context_status=ctx_status,
+                disagreed=disagreed,
+                resolved_by=resolved_by,
+                seat_a=seat_a,
+                seat_b=seat_b,
+                seat_tie=seat_tie,
                 original_material_count=item["original_material_count"],
                 same_round_other_material_count=item[
                     "same_round_other_material_count"
                 ],
                 supplement_material_count=item["supplement_material_count"],
-                reason=item["reason"],
+                reason=reason,
             )
+        )
+
+    expected_denoms = {
+        "round1_units": len(orig_items),
+        "round1_citations_with_source": sum(
+            1 for r in orig_items if r.has_original_citation
+        ),
+        "round1_neutral_placeholders": sum(
+            1 for r in orig_items if not r.has_original_citation
+        ),
+        "round1_disagreements": sum(1 for r in orig_items if r.disagreed),
+        "round1_insufficient_context": sum(
+            1
+            for r in orig_items
+            if r.context_status == c3_blind.CONTEXT_INSUFFICIENT
+        ),
+        "round2_claims": len(fact_items),
+        "round2_disagreements": sum(1 for r in fact_items if r.disagreed),
+        "round2_unjudgeable_factual": sum(
+            1 for r in fact_items if r.factual_correctness == "unjudgeable"
+        ),
+        "round2_unjudgeable_interpretation": sum(
+            1 for r in fact_items if r.interpretation_valid == "unjudgeable"
+        ),
+    }
+    if clean_denoms != expected_denoms:
+        raise ValueError(
+            "Adjudications denominators disagree with loaded tables."
         )
 
     return c3_blind.Adjudications(
@@ -1414,6 +1757,7 @@ def summarize_capture(
         "workflow_completed_claims": 0,
         "d32_inaccessible_completed_claims": 0,
         "e1_no_checkable_material_claims": 0,
+        "inconsistent_complete_claims": 0,
         "incomplete_claims": 0,
         "running_claims": 0,
         "not_requested_in_scope_claims": 0,
@@ -1512,6 +1856,8 @@ def summarize_capture(
             if detail["is_e1"]:
                 rec_e1 += 1
                 counts["e1_no_checkable_material_claims"] += 1
+            if detail["is_inconsistent_complete"]:
+                counts["inconsistent_complete_claims"] += 1
             if detail["is_incomplete"]:
                 counts["incomplete_claims"] += 1
             if detail["is_running"]:
@@ -1661,7 +2007,10 @@ def summarize_capture(
     unverified_bindings = supp_metrics.pop("unverified_supplement_bindings")
 
     recall_ratio = _compute_human_annotation_recall(
-        total_primary_claims, human_missed_claims
+        capture,
+        total_primary_claims,
+        human_missed_claims,
+        gate_incomplete=gate_incomplete,
     )
     human_section = _compute_human_adjudication(capture, human, recall_ratio)
 
@@ -1690,7 +2039,9 @@ def summarize_capture(
     verification_complete = (
         input_complete
         and incomplete_ver_records == 0
+        and all(s.incomplete_reason is None for s in capture.samples)
         and counts["e1_no_checkable_material_claims"] == 0
+        and counts["inconsistent_complete_claims"] == 0
         and counts["incomplete_claims"] == 0
         and counts["running_claims"] == 0
         and counts["not_requested_in_scope_claims"] == 0
@@ -1751,6 +2102,9 @@ def summarize_capture(
             "incomplete_verification_record_count": incomplete_ver_records,
             "e1_no_checkable_material_claim_count": counts[
                 "e1_no_checkable_material_claims"
+            ],
+            "inconsistent_complete_claim_count": counts[
+                "inconsistent_complete_claims"
             ],
             "incomplete_claim_count": counts["incomplete_claims"],
             "running_claim_count": counts["running_claims"],
