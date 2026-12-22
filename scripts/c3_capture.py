@@ -1737,6 +1737,28 @@ def _match_registry_entry(
     return None, None, False
 
 
+def _validate_primary_pins(
+    rec: _ParsedRecord, entry: _RegistryEntry
+) -> tuple[str, str] | None:
+    if (
+        entry.expected_verification_id is not None
+        and rec.verification_id != entry.expected_verification_id
+    ):
+        return (
+            "identity_conflict",
+            "verification_id does not match registered expectation",
+        )
+    if (
+        entry.expected_content_sha256 is not None
+        and rec.content_sha256 != entry.expected_content_sha256
+    ):
+        return (
+            "digest_mismatch",
+            "content_sha256 does not match registered expectation",
+        )
+    return None
+
+
 def _validate_registry_expectations(
     rec: _ParsedRecord, entry: _RegistryEntry, *, check_primary_pins: bool
 ) -> tuple[str, str] | None:
@@ -1749,27 +1771,40 @@ def _validate_registry_expectations(
             "identity_conflict",
             "answer_sha256 does not match registered expectation",
         )
-    if (
-        check_primary_pins
-        and rec.record_kind == "initial"
-        and entry.expected_verification_id is not None
-        and rec.verification_id != entry.expected_verification_id
-    ):
-        return (
-            "identity_conflict",
-            "verification_id does not match registered expectation",
-        )
-    if (
-        check_primary_pins
-        and rec.record_kind == "initial"
-        and entry.expected_content_sha256 is not None
-        and rec.content_sha256 != entry.expected_content_sha256
-    ):
-        return (
-            "digest_mismatch",
-            "content_sha256 does not match registered expectation",
-        )
+    if check_primary_pins and rec.record_kind == "initial":
+        return _validate_primary_pins(rec, entry)
     return None
+
+
+def _is_valid_rebound_primary(
+    rec: _ParsedRecord,
+    entry: _RegistryEntry,
+    is_primary_key: bool,
+    parent: _ParsedRecord | None,
+    parent_entry: _RegistryEntry | None,
+) -> bool:
+    """Return True iff rec is a registered citation-renumber rebound primary."""
+    if not is_primary_key:
+        return False
+    if rec.record_kind != "recheck":
+        return False
+    if rec.bundle_state not in ("present", "empty"):
+        return False
+    if rec.verification_id is None:
+        return False
+    if parent is None or parent.record_kind != "initial":
+        return False
+    if parent_entry is not entry:
+        return False
+    return any(
+        rb.identity_key == parent.identity_key
+        and rb.reason == "citation_renumber"
+        and (
+            rb.verification_id is None
+            or rb.verification_id == parent.verification_id
+        )
+        for rb in entry.rebound_from
+    )
 
 
 def read_capture(
@@ -1793,6 +1828,7 @@ def read_capture(
     matched_primary_slots: set[SlotKey] = set()
     matched_unverified_slots: set[SlotKey] = set()
     clean_parents_by_ver: dict[str, _ParsedRecord] = {}
+    parent_entry_by_ver: dict[str, _RegistryEntry] = {}
     matched_records: list[
         tuple[_ParsedRecord, _RegistryEntry, _RebindTarget | None, bool]
     ] = []
@@ -1854,8 +1890,77 @@ def read_capture(
             and rec.verification_id is not None
         ):
             clean_parents_by_ver[rec.verification_id] = rec
+            parent_entry_by_ver[rec.verification_id] = entry
+
+    primary_candidates_by_slot: dict[
+        SlotKey, list[tuple[_ParsedRecord, _RegistryEntry, bool]]
+    ] = defaultdict(list)
+    for rec, entry, _, is_primary_key in matched_records:
+        if rec.bundle_state == "unverified":
+            continue
+        if rec.record_kind == "initial" and is_primary_key:
+            primary_candidates_by_slot[entry.slot_key].append(
+                (rec, entry, False)
+            )
+        elif rec.record_kind == "recheck" and is_primary_key:
+            parent = (
+                None
+                if rec.parent_verification_id is None
+                else clean_parents_by_ver.get(rec.parent_verification_id)
+            )
+            parent_entry = (
+                None
+                if rec.parent_verification_id is None
+                else parent_entry_by_ver.get(rec.parent_verification_id)
+            )
+            if _is_valid_rebound_primary(
+                rec, entry, is_primary_key, parent, parent_entry
+            ):
+                primary_candidates_by_slot[entry.slot_key].append(
+                    (rec, entry, True)
+                )
+
+    quarantined_primary_ids: set[int] = set()
+    accepted_rebound_ids: set[int] = set()
+    for slot_key, candidates in primary_candidates_by_slot.items():
+        if len(candidates) > 1:
+            for cand_rec, cand_entry, _ in candidates:
+                quarantined_primary_ids.add(id(cand_rec))
+                if (
+                    cand_rec.verification_id is not None
+                    and clean_parents_by_ver.get(cand_rec.verification_id)
+                    is cand_rec
+                ):
+                    clean_parents_by_ver.pop(cand_rec.verification_id, None)
+                    parent_entry_by_ver.pop(cand_rec.verification_id, None)
+                conflicts.append(
+                    _quarantine_from_record(
+                        cand_rec,
+                        "identity_conflict",
+                        f"competing primary candidates for slot {slot_key}",
+                        entry=cand_entry,
+                    )
+                )
+        else:
+            sole_rec, sole_entry, is_rebound = candidates[0]
+            if is_rebound:
+                pin_err = _validate_primary_pins(sole_rec, sole_entry)
+                if pin_err is not None:
+                    quarantined_primary_ids.add(id(sole_rec))
+                    conflicts.append(
+                        _quarantine_from_record(
+                            sole_rec, pin_err[0], pin_err[1], entry=sole_entry
+                        )
+                    )
+                else:
+                    assert sole_rec.verification_id is not None
+                    accepted_rebound_ids.add(id(sole_rec))
+                    clean_parents_by_ver[sole_rec.verification_id] = sole_rec
+                    parent_entry_by_ver[sole_rec.verification_id] = sole_entry
 
     for rec, entry, rebind_target, is_primary_key in matched_records:
+        if id(rec) in quarantined_primary_ids:
+            continue
         if rec.bundle_state == "unverified":
             unverified.append(
                 _to_captured(
@@ -1920,6 +2025,18 @@ def read_capture(
                     )
                 )
         elif rec.record_kind == "recheck":
+            if id(rec) in accepted_rebound_ids:
+                samples.append(
+                    _to_captured(
+                        rec,
+                        entry,
+                        is_primary=True,
+                        role="primary",
+                        status="paired",
+                    )
+                )
+                matched_primary_slots.add(entry.slot_key)
+                continue
             parent = (
                 None
                 if rec.parent_verification_id is None

@@ -581,8 +581,7 @@ def _build_standalone_exchange(exchange_root: Path, g2_lock: dict[str, Any]) -> 
 
     a02_answer = (
         "OsSYN1 shifts flowering date. "
-        "OsSYN1 raises salinity survival [2]. "
-        "OsSYN1 maps to marker M9."
+        "OsSYN1 raises salinity survival [2]."
     )
     a02_ans_sha = _sha256_text(a02_answer)
     a02_init_bundle = _make_bundle(
@@ -660,29 +659,6 @@ def _build_standalone_exchange(exchange_root: Path, g2_lock: dict[str, Any]) -> 
                     }
                 ],
             },
-            {
-                "claim_id": "claim-a02-003",
-                "text": "OsSYN1 maps to marker M9.",
-                "qualifiers": [],
-                "in_target_scope": True,
-                "scope_status": "in_scope",
-                "check_status": "no_checkable_material",
-                "has_conflict": False,
-                "incomplete_reason": "database_annotation_only",
-                "parent_binding": None,
-                "occurrences": [
-                    {
-                        "occurrence_id": "occ-a02-003",
-                        "quote": "OsSYN1 maps to marker M9.",
-                        "context": a02_answer,
-                        "start": 67,
-                        "end": 92,
-                        "section_id": "sec-notes",
-                        "candidate_locators": [],
-                        "original_citations": [],
-                    }
-                ],
-            },
         ],
         evidence=[
             {
@@ -705,6 +681,52 @@ def _build_standalone_exchange(exchange_root: Path, g2_lock: dict[str, Any]) -> 
                 ],
             }
         ],
+    )
+    e1_answer = "OsSYN1 maps to marker M9."
+    e1_bundle = _make_bundle(
+        execution_id="exec-e1-001",
+        message_id="msg-e1-001",
+        output_revision=1,
+        answer_text=e1_answer,
+        verification_id="ver-e1-001",
+        scope_summary="Database-annotation-only E1 claim.",
+        material_summary=[
+            {
+                "doc_id": "db-rice-marker-m9",
+                "version": "v2025.02",
+                "version_source": "upstream",
+                "version_byte_length": None,
+                "material_type": "database_annotation",
+                "source_channels": ["database"],
+                "acquisition_scope": "metadata_only",
+            }
+        ],
+        claims=[
+            {
+                "claim_id": "claim-e1-001",
+                "text": "OsSYN1 maps to marker M9.",
+                "qualifiers": [],
+                "in_target_scope": True,
+                "scope_status": "in_scope",
+                "check_status": "no_checkable_material",
+                "has_conflict": False,
+                "incomplete_reason": "database_annotation_only",
+                "parent_binding": None,
+                "occurrences": [
+                    {
+                        "occurrence_id": "occ-e1-001",
+                        "quote": e1_answer,
+                        "context": e1_answer,
+                        "start": 0,
+                        "end": len(e1_answer),
+                        "section_id": "sec-notes",
+                        "candidate_locators": [],
+                        "original_citations": [],
+                    }
+                ],
+            }
+        ],
+        evidence=[],
     )
     a02_supp_bundle = _make_bundle(
         execution_id="exec-a02-001",
@@ -863,6 +885,8 @@ def _build_standalone_exchange(exchange_root: Path, g2_lock: dict[str, Any]) -> 
         output_revision=2,
         answer_text=a07_final_answer,
         verification_id="ver-a07-r2",
+        record_kind="recheck",
+        parent_verification_id="ver-a07-r1",
         scope_summary="Final answer after citation renumbering.",
         material_summary=a07_mat,
         claims=[
@@ -923,21 +947,21 @@ def _build_standalone_exchange(exchange_root: Path, g2_lock: dict[str, Any]) -> 
             }
         ],
     )
-    a07_recheck_bundle = _make_bundle(
-        execution_id="exec-a07-001",
-        message_id="msg-a07-001",
-        output_revision=2,
-        answer_text=a07_final_answer,
-        verification_id="ver-a07-recheck-1",
+    a10_recheck_bundle = _make_bundle(
+        execution_id="exec-a01-001",
+        message_id="msg-a01-001",
+        output_revision=1,
+        answer_text=a01_answer,
+        verification_id="ver-a10-recheck-1",
         record_kind="recheck",
-        parent_verification_id="ver-a07-r2",
-        scope_summary="Recheck audit of final A07 answer.",
-        material_summary=a07_mat,
+        parent_verification_id="ver-a01-001",
+        scope_summary="Recheck audit of accessible A01/A05 answer.",
+        material_summary=a01_bundle["material_summary"],
         claims=[
             {
-                "claim_id": "claim-a07-rc1",
-                "text": "OsSYN1 stabilizes starch.",
-                "qualifiers": [],
+                "claim_id": "claim-a01-rc1",
+                "text": "OsSYN1 regulates grain filling and tillering.",
+                "qualifiers": ["field"],
                 "in_target_scope": True,
                 "scope_status": "in_scope",
                 "check_status": "complete",
@@ -946,18 +970,18 @@ def _build_standalone_exchange(exchange_root: Path, g2_lock: dict[str, Any]) -> 
                 "parent_binding": None,
                 "occurrences": [
                     {
-                        "occurrence_id": "occ-a07-rc1",
-                        "quote": "OsSYN1 stabilizes starch [1].",
-                        "context": a07_final_answer,
-                        "start": 7,
-                        "end": 36,
+                        "occurrence_id": "occ-a01-rc1",
+                        "quote": "OsSYN1 regulates grain filling [1].",
+                        "context": a01_answer,
+                        "start": 0,
+                        "end": 35,
                         "section_id": "sec-results",
                         "candidate_locators": [],
                         "original_citations": [
                             {
                                 "citation_ref": "[1]",
-                                "doc_id": "doc-a07-001",
-                                "version": "v2025.07",
+                                "doc_id": "doc-a01-full",
+                                "version": "v2025.09",
                                 "version_source": "upstream",
                                 "version_byte_length": None,
                                 "accessibility": "accessible",
@@ -971,20 +995,20 @@ def _build_standalone_exchange(exchange_root: Path, g2_lock: dict[str, Any]) -> 
         ],
         evidence=[
             {
-                "claim_id": "claim-a07-rc1",
-                "text": "OsSYN1 stabilizes starch.",
-                "doc_id": "doc-a07-001",
-                "version": "v2025.07",
+                "claim_id": "claim-a01-rc1",
+                "text": "OsSYN1 regulates grain filling and tillering.",
+                "doc_id": "doc-a01-full",
+                "version": "v2025.09",
                 "version_source": "upstream",
                 "version_byte_length": None,
-                "locator": "section:results#p4",
+                "locator": "section:results#p3",
                 "relation": "supports",
-                "snippet": "Starch remained stable under heat stress.",
-                "doc_title": "Starch Stability Study",
+                "snippet": "Grain filling responded to OsSYN1 dosage.",
+                "doc_title": "Synthetic Grain Study",
                 "verification_origin": "auto_suggested",
                 "associations": [
                     {
-                        "occurrence_id": "occ-a07-rc1",
+                        "occurrence_id": "occ-a01-rc1",
                         "source_scope": "original_citation",
                     }
                 ],
@@ -1060,7 +1084,7 @@ def _build_standalone_exchange(exchange_root: Path, g2_lock: dict[str, Any]) -> 
             "pages": False,
         },
         {
-            "slot_id": "slot_a01_shared",
+            "slot_id": "slot_a01_a05",
             "question_id": "Q-A01",
             "condition": "baseline",
             "replicate_id": "r1",
@@ -1073,7 +1097,7 @@ def _build_standalone_exchange(exchange_root: Path, g2_lock: dict[str, Any]) -> 
             "pages": False,
         },
         {
-            "slot_id": "slot_a02_initial",
+            "slot_id": "slot_a02_d32",
             "question_id": "Q-A02",
             "condition": "baseline",
             "replicate_id": "r1",
@@ -1086,7 +1110,20 @@ def _build_standalone_exchange(exchange_root: Path, g2_lock: dict[str, Any]) -> 
             "pages": False,
         },
         {
-            "slot_id": "slot_a02_supplement",
+            "slot_id": "slot_e1_db_only",
+            "question_id": "Q-E1-DB",
+            "condition": "baseline",
+            "replicate_id": "r1",
+            "is_primary_slot": True,
+            "expected_state": "collected",
+            "primary_output_revision": 1,
+            "rebound_from": None,
+            "answer_text": e1_answer,
+            "bundle": e1_bundle,
+            "pages": False,
+        },
+        {
+            "slot_id": "slot_a10_supplement",
             "question_id": "Q-A02",
             "condition": "baseline",
             "replicate_id": "r1",
@@ -1099,7 +1136,7 @@ def _build_standalone_exchange(exchange_root: Path, g2_lock: dict[str, Any]) -> 
             "pages": False,
         },
         {
-            "slot_id": "slot_a07_final",
+            "slot_id": "slot_a07_review_final_rev2",
             "question_id": "Q-A07",
             "condition": "review",
             "replicate_id": "r1",
@@ -1112,7 +1149,6 @@ def _build_standalone_exchange(exchange_root: Path, g2_lock: dict[str, Any]) -> 
                     "execution_id": "exec-a07-001",
                     "message_id": "msg-a07-001",
                     "output_revision": 1,
-                    "verification_id": "ver-a07-r1",
                     "reason": "citation_renumber",
                 }
             ],
@@ -1121,7 +1157,7 @@ def _build_standalone_exchange(exchange_root: Path, g2_lock: dict[str, Any]) -> 
             "pages": False,
         },
         {
-            "slot_id": "slot_a07_draft",
+            "slot_id": "slot_a07_review_draft_rev1",
             "question_id": "Q-A07",
             "condition": "review",
             "replicate_id": "r1",
@@ -1134,16 +1170,16 @@ def _build_standalone_exchange(exchange_root: Path, g2_lock: dict[str, Any]) -> 
             "pages": False,
         },
         {
-            "slot_id": "slot_a07_recheck",
-            "question_id": "Q-A07",
-            "condition": "review",
+            "slot_id": "slot_a10_recheck",
+            "question_id": "Q-A01",
+            "condition": "baseline",
             "replicate_id": "r1",
             "is_primary_slot": False,
             "expected_state": "collected",
-            "primary_output_revision": 2,
+            "primary_output_revision": 1,
             "rebound_from": None,
-            "answer_text": a07_final_answer,
-            "bundle": a07_recheck_bundle,
+            "answer_text": a01_answer,
+            "bundle": a10_recheck_bundle,
             "pages": False,
         },
     ]
@@ -1238,11 +1274,11 @@ def _build_standalone_exchange(exchange_root: Path, g2_lock: dict[str, Any]) -> 
         )
 
     rec_seq += 1
-    s6_rel = "events/slot_s6_legacy.json"
-    _write_json(bot_dir / s6_rel, s6_env)
+    s6_rel = "bundles/slot_a04_s6_legacy.json"
+    s6_size, s6_sha = _write_json(bot_dir / s6_rel, s6_env)
     records.append(
         {
-            "slot_id": "slot_s6_legacy",
+            "slot_id": "slot_a04_s6_legacy",
             "question_id": "Q-S6-LEGACY",
             "condition": "legacy",
             "replicate_id": "r1",
@@ -1256,10 +1292,10 @@ def _build_standalone_exchange(exchange_root: Path, g2_lock: dict[str, Any]) -> 
             "delivery_state": "unavailable",
             "unavailable_reason": s6_env["reason"],
             "evidence_ref": None,
-            "v2_event_relpath": s6_rel,
-            "bundle_relpath": None,
-            "bundle_sha256": None,
-            "bundle_size_bytes": None,
+            "v2_event_relpath": None,
+            "bundle_relpath": s6_rel,
+            "bundle_sha256": s6_sha,
+            "bundle_size_bytes": s6_size,
             "scope_summary": None,
             "material_summary": None,
             "inventory_page_relpaths": [],
@@ -1345,7 +1381,7 @@ def _build_standalone_exchange(exchange_root: Path, g2_lock: dict[str, Any]) -> 
             },
         ],
         "expected_metrics": {
-            "primary_sample_count": 7,
+            "primary_sample_count": 8,
             "unverified_count": 1,
             "archived_count": 2,
             "supplement_count": 1,
@@ -1713,47 +1749,72 @@ def _load_and_verify_exchange_inputs(
             raise ValueError(f"Unsupported expected_state on {slot_id!r}")
         bundle_rel = rec.get("bundle_relpath")
         parsed_bundle: dict[str, Any] | None = None
+        has_raw_unverified = False
         if bundle_rel is not None:
             b_bytes = _resolve_safe_subfile(bot_dir, bundle_rel).read_bytes()
-            parsed_bundle = c3.read_bundle(b_bytes, answer_text=rec.get("answer_text"))
-            canon_b = _canon(parsed_bundle)
-            canon_sha = audit_common.sha256_bytes(canon_b)
-            if canon_sha != rec.get("bundle_sha256"):
-                raise ValueError(f"bundle_sha256 mismatch on {slot_id!r}")
-            if len(canon_b) != rec.get("bundle_size_bytes"):
-                raise ValueError(f"bundle_size_bytes mismatch on {slot_id!r}")
-            if (
-                parsed_bundle["scope_summary"] != rec.get("scope_summary")
-                or _canon(parsed_bundle["material_summary"])
-                != _canon(rec.get("material_summary"))
-            ):
-                raise ValueError(f"Manifest summary disagrees with bundle {slot_id!r}")
-            ev_ref = rec.get("evidence_ref")
-            if ev_ref is not None:
-                checked_ref = c3.read_evidence_ref(_canon(ev_ref))
+            if expected_state == "unverified":
+                checked_legacy = c3.read_legacy_uncollected(b_bytes)
+                canon_leg = _canon(checked_legacy)
                 if (
-                    checked_ref["verification_id"] != parsed_bundle["verification_id"]
-                    or checked_ref["content_sha256"] != canon_sha
-                    or checked_ref["size_bytes"] != len(canon_b)
-                    or checked_ref["claim_count"] != parsed_bundle["claim_count"]
-                    or checked_ref["row_count"] != parsed_bundle["row_count"]
-                    or checked_ref["answer_identity"]
-                    != parsed_bundle["answer_identity"]
+                    rec.get("bundle_sha256") is not None
+                    and audit_common.sha256_bytes(canon_leg) != rec.get("bundle_sha256")
                 ):
-                    raise ValueError(f"evidence_ref mismatch on {slot_id!r}")
-            _validate_page_files(bot_dir, rec, parsed_bundle, canon_sha)
-            parsed_bundles_by_slot[slot_id] = parsed_bundle
-            raw_bundle_lines.append(canon_b)
-            meta: dict[str, Any] = {
-                "scope_summary": parsed_bundle["scope_summary"],
-                "material_summary": parsed_bundle["material_summary"],
-            }
-            if rec.get("answer_text") is not None:
-                meta["answer_text"] = rec["answer_text"]
-            bundle_metadata[parsed_bundle["verification_id"]] = meta
+                    raise ValueError(f"bundle_sha256 mismatch on {slot_id!r}")
+                if (
+                    rec.get("bundle_size_bytes") is not None
+                    and len(canon_leg) != rec.get("bundle_size_bytes")
+                ):
+                    raise ValueError(f"bundle_size_bytes mismatch on {slot_id!r}")
+                if checked_legacy["answer_identity"] != ident:
+                    raise ValueError(
+                        f"Legacy answer_identity mismatch on {slot_id!r}"
+                    )
+                raw_bundle_lines.append(canon_leg)
+                has_raw_unverified = True
+            else:
+                parsed_bundle = c3.read_bundle(
+                    b_bytes, answer_text=rec.get("answer_text")
+                )
+                canon_b = _canon(parsed_bundle)
+                canon_sha = audit_common.sha256_bytes(canon_b)
+                if canon_sha != rec.get("bundle_sha256"):
+                    raise ValueError(f"bundle_sha256 mismatch on {slot_id!r}")
+                if len(canon_b) != rec.get("bundle_size_bytes"):
+                    raise ValueError(f"bundle_size_bytes mismatch on {slot_id!r}")
+                if (
+                    parsed_bundle["scope_summary"] != rec.get("scope_summary")
+                    or _canon(parsed_bundle["material_summary"])
+                    != _canon(rec.get("material_summary"))
+                ):
+                    raise ValueError(
+                        f"Manifest summary disagrees with bundle {slot_id!r}"
+                    )
+                ev_ref = rec.get("evidence_ref")
+                if ev_ref is not None:
+                    checked_ref = c3.read_evidence_ref(_canon(ev_ref))
+                    if (
+                        checked_ref["verification_id"]
+                        != parsed_bundle["verification_id"]
+                        or checked_ref["content_sha256"] != canon_sha
+                        or checked_ref["size_bytes"] != len(canon_b)
+                        or checked_ref["claim_count"] != parsed_bundle["claim_count"]
+                        or checked_ref["row_count"] != parsed_bundle["row_count"]
+                        or checked_ref["answer_identity"]
+                        != parsed_bundle["answer_identity"]
+                    ):
+                        raise ValueError(f"evidence_ref mismatch on {slot_id!r}")
+                _validate_page_files(bot_dir, rec, parsed_bundle, canon_sha)
+                parsed_bundles_by_slot[slot_id] = parsed_bundle
+                raw_bundle_lines.append(canon_b)
+                meta: dict[str, Any] = {
+                    "scope_summary": parsed_bundle["scope_summary"],
+                    "material_summary": parsed_bundle["material_summary"],
+                }
+                if rec.get("answer_text") is not None:
+                    meta["answer_text"] = rec["answer_text"]
+                bundle_metadata[parsed_bundle["verification_id"]] = meta
 
         ev_rel = rec.get("v2_event_relpath")
-        has_raw_unverified = False
         if ev_rel is not None:
             ev_bytes = _resolve_safe_subfile(bot_dir, ev_rel).read_bytes()
             ev_obj = c3.parse_strict_json(ev_bytes, field_path=f"event:{slot_id}")
@@ -1764,8 +1825,9 @@ def _load_and_verify_exchange_inputs(
                     and ev_obj.get("reason") == "legacy_not_collected"
                 ):
                     checked_legacy = c3.read_legacy_uncollected(ev_bytes)
-                    raw_bundle_lines.append(_canon(checked_legacy))
-                    has_raw_unverified = True
+                    if not has_raw_unverified:
+                        raw_bundle_lines.append(_canon(checked_legacy))
+                        has_raw_unverified = True
                 elif isinstance(ev_obj, dict) and set(ev_obj.keys()) <= _ENVELOPE_KEYS:
                     c3.read_delivery_envelope(ev_bytes)
                 else:

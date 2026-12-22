@@ -1626,3 +1626,276 @@ def test_review_regressions() -> None:
         for c in res_huge.conflicts
     )
 
+
+def _make_review_rebind_bundles() -> tuple[
+    str, str, dict[str, Any], dict[str, Any]
+]:
+    draft_text = "Draft: OsSYN1 stabilizes starch [9]."
+    final_text = "Final: OsSYN1 stabilizes starch [1]."
+    mat = [
+        {
+            "doc_id": "doc-a07-001",
+            "version": "v2025.07",
+            "version_source": "upstream",
+            "version_byte_length": None,
+            "material_type": "paper",
+            "source_channels": ["retrieval"],
+            "acquisition_scope": "full_text",
+        }
+    ]
+    draft = _make_bundle(
+        answer_text=draft_text,
+        answer_identity={
+            "kind": "v2",
+            "execution_id": "exec-rebind-opt-a",
+            "message_id": "msg-rebind-opt-a",
+            "output_revision": 1,
+        },
+        verification_id="ver-opt-a-r1",
+        record_kind="initial",
+        material_summary=mat,
+        claims=[
+            {
+                "claim_id": "claim-opt-a-1",
+                "text": "OsSYN1 stabilizes starch.",
+                "qualifiers": [],
+                "in_target_scope": True,
+                "scope_status": "in_scope",
+                "check_status": "complete",
+                "has_conflict": False,
+                "incomplete_reason": None,
+                "parent_binding": None,
+                "occurrences": [
+                    {
+                        "occurrence_id": "occ-opt-a-d1",
+                        "quote": "OsSYN1 stabilizes starch [9].",
+                        "context": draft_text,
+                        "start": 7,
+                        "end": 36,
+                        "section_id": "sec-results",
+                        "candidate_locators": [],
+                        "original_citations": [
+                            {
+                                "citation_ref": "[9]",
+                                "doc_id": "doc-a07-001",
+                                "version": "v2025.07",
+                                "version_source": "upstream",
+                                "version_byte_length": None,
+                                "accessibility": "accessible",
+                                "inaccessible_reason": None,
+                                "relation": "supports",
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+        evidence=[
+            {
+                "claim_id": "claim-opt-a-1",
+                "text": "OsSYN1 stabilizes starch.",
+                "doc_id": "doc-a07-001",
+                "version": "v2025.07",
+                "version_source": "upstream",
+                "version_byte_length": None,
+                "locator": "section:results#p4",
+                "relation": "supports",
+                "snippet": "Starch remained stable under heat stress.",
+                "doc_title": "Starch Stability Study",
+                "verification_origin": "auto_suggested",
+                "associations": [
+                    {
+                        "occurrence_id": "occ-opt-a-d1",
+                        "source_scope": "original_citation",
+                    }
+                ],
+            }
+        ],
+    )
+    final_recheck = _make_bundle(
+        answer_text=final_text,
+        answer_identity={
+            "kind": "v2",
+            "execution_id": "exec-rebind-opt-a",
+            "message_id": "msg-rebind-opt-a",
+            "output_revision": 2,
+        },
+        verification_id="ver-opt-a-r2",
+        record_kind="recheck",
+        parent_verification_id="ver-opt-a-r1",
+        material_summary=mat,
+        claims=[
+            {
+                "claim_id": "claim-opt-a-1",
+                "text": "OsSYN1 stabilizes starch.",
+                "qualifiers": [],
+                "in_target_scope": True,
+                "scope_status": "in_scope",
+                "check_status": "complete",
+                "has_conflict": False,
+                "incomplete_reason": None,
+                "parent_binding": None,
+                "occurrences": [
+                    {
+                        "occurrence_id": "occ-opt-a-f1",
+                        "quote": "OsSYN1 stabilizes starch [1].",
+                        "context": final_text,
+                        "start": 7,
+                        "end": 36,
+                        "section_id": "sec-results",
+                        "candidate_locators": [],
+                        "original_citations": [
+                            {
+                                "citation_ref": "[1]",
+                                "doc_id": "doc-a07-001",
+                                "version": "v2025.07",
+                                "version_source": "upstream",
+                                "version_byte_length": None,
+                                "accessibility": "accessible",
+                                "inaccessible_reason": None,
+                                "relation": "supports",
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+        evidence=[
+            {
+                "claim_id": "claim-opt-a-1",
+                "text": "OsSYN1 stabilizes starch.",
+                "doc_id": "doc-a07-001",
+                "version": "v2025.07",
+                "version_source": "upstream",
+                "version_byte_length": None,
+                "locator": "section:results#p4",
+                "relation": "supports",
+                "snippet": "Starch remained stable under heat stress.",
+                "doc_title": "Starch Stability Study",
+                "verification_origin": "auto_suggested",
+                "associations": [
+                    {
+                        "occurrence_id": "occ-opt-a-f1",
+                        "source_scope": "original_citation",
+                    }
+                ],
+            }
+        ],
+    )
+    return draft_text, final_text, draft, final_recheck
+
+
+def test_rebound_recheck_primary_option_a() -> None:
+    draft_text, final_text, draft, final_recheck = _make_review_rebind_bundles()
+    final_sha = audit_common.canonical_json_digest(final_recheck)
+    followup_recheck = copy.deepcopy(final_recheck)
+    followup_recheck["verification_id"] = "ver-opt-a-r2-followup"
+    followup_recheck["parent_verification_id"] = "ver-opt-a-r2"
+
+    reg = {
+        "entries": [
+            {
+                "question_id": "Q-A07-OPT-A",
+                "condition": "review",
+                "replicate_id": "r1",
+                "answer_identity": {
+                    "kind": "v2",
+                    "execution_id": "exec-rebind-opt-a",
+                    "message_id": "msg-rebind-opt-a",
+                },
+                "primary_revision": 2,
+                "expected_state": "collected",
+                "expected_verification_id": "ver-opt-a-r2",
+                "expected_content_sha256": final_sha,
+                "rebound_from": [
+                    {
+                        "kind": "v2",
+                        "execution_id": "exec-rebind-opt-a",
+                        "message_id": "msg-rebind-opt-a",
+                        "output_revision": 1,
+                        "reason": "citation_renumber",
+                    }
+                ],
+            }
+        ],
+        "bundle_metadata": {
+            "ver-opt-a-r1": _meta_for(draft, draft_text),
+            "ver-opt-a-r2": _meta_for(final_recheck, final_text),
+            "ver-opt-a-r2-followup": _meta_for(followup_recheck, final_text),
+        },
+    }
+
+    # (a) Valid rebound recheck primary in BOTH [rev1, rev2] and [rev2, rev1] orders,
+    # plus a downstream same-identity recheck targeting the rebound final.
+    for order in (
+        [draft, final_recheck, followup_recheck],
+        [followup_recheck, final_recheck, draft],
+    ):
+        res = c3_capture.read_capture([_canon_bytes(b) for b in order], reg)
+        assert not res.conflicts
+        assert not res.unknown
+        assert not res.unmatched
+        assert len(res.samples) == 1
+        assert res.samples[0].verification_id == "ver-opt-a-r2"
+        assert res.samples[0].is_primary is True
+        assert res.samples[0].role == "primary"
+        assert len(res.archived) == 1
+        assert res.archived[0].verification_id == "ver-opt-a-r1"
+        assert res.archived[0].role == "draft_rebound"
+        assert len(res.rechecks) == 1
+        assert res.rechecks[0].verification_id == "ver-opt-a-r2-followup"
+
+    # Pin enforcement applies to rebound recheck primary too.
+    bad_pin_reg = copy.deepcopy(reg)
+    bad_pin_reg["entries"][0]["expected_content_sha256"] = "0" * 64
+    res_bad_pin = c3_capture.read_capture(
+        [_canon_bytes(draft), _canon_bytes(final_recheck)], bad_pin_reg
+    )
+    assert res_bad_pin.samples == ()
+    assert any(c.reason_code == "digest_mismatch" for c in res_bad_pin.conflicts)
+    assert len(res_bad_pin.unmatched) == 1
+
+    # (b) Competing initial primary + rebound recheck primary -> BOTH quarantined.
+    competing_initial = copy.deepcopy(final_recheck)
+    competing_initial["verification_id"] = "ver-opt-a-r2-init"
+    competing_initial["record_kind"] = "initial"
+    competing_initial["parent_verification_id"] = None
+    competing_reg = copy.deepcopy(reg)
+    competing_reg["entries"][0].pop("expected_verification_id")
+    competing_reg["entries"][0].pop("expected_content_sha256")
+    res_compete = c3_capture.read_capture(
+        [_canon_bytes(draft), _canon_bytes(competing_initial), _canon_bytes(final_recheck)],
+        competing_reg,
+    )
+    assert res_compete.samples == ()
+    assert len(res_compete.unmatched) == 1
+    compete_ids = {c.record_id for c in res_compete.conflicts}
+    assert {"ver-opt-a-r2-init", "ver-opt-a-r2"} <= compete_ids
+    assert all(c.reason_code == "identity_conflict" for c in res_compete.conflicts)
+
+    # Two distinct rebound recheck primaries on the same slot -> BOTH quarantined.
+    alt_rebound = copy.deepcopy(final_recheck)
+    alt_rebound["verification_id"] = "ver-opt-a-r2-alt"
+    res_two_rebound = c3_capture.read_capture(
+        [_canon_bytes(draft), _canon_bytes(final_recheck), _canon_bytes(alt_rebound)],
+        competing_reg,
+    )
+    assert res_two_rebound.samples == ()
+    assert len(res_two_rebound.unmatched) == 1
+    assert {"ver-opt-a-r2", "ver-opt-a-r2-alt"} <= {
+        c.record_id for c in res_two_rebound.conflicts
+    }
+
+    # (c) Unregistered cross-revision recheck -> STILL quarantined in conflicts.
+    unreg_reg = copy.deepcopy(competing_reg)
+    unreg_reg["entries"][0].pop("rebound_from")
+    res_unreg = c3_capture.read_capture(
+        [_canon_bytes(draft), _canon_bytes(final_recheck)], unreg_reg
+    )
+    assert res_unreg.samples == ()
+    assert any(
+        c.reason_code == "identity_conflict" and c.record_id == "ver-opt-a-r2"
+        for c in res_unreg.conflicts
+    )
+    assert len(res_unreg.unmatched) == 1
+
