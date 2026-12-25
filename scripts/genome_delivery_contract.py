@@ -1,17 +1,21 @@
-"""Independent offline reader and dual-cutoff verifier for genome-delivery v1.
+"""Independent offline reader and provenance verifier for genome-delivery v1.
 
 Validates vendored ``genome-delivery/v1`` contract packs against an external
 out-of-pack lock file, enforces non-conflation and forbidden-field invariants
-on ``delivery_view`` wire payloads, and verifies dual-cutoff replay immutability
-using only the Python standard library and ``scripts.vendor_contract``.
+on ``delivery_view`` wire payloads, verifies dual-cutoff replay immutability,
+and builds/validates independent ``genome_delivery`` provenance sidecars using
+only the Python standard library, ``scripts.audit_common``, and
+``scripts.vendor_contract``.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import stat
 import sys
 from typing import Any, Mapping
 
@@ -20,20 +24,29 @@ if __package__ in (None, ""):
     if _REPO_ROOT not in sys.path:
         sys.path.insert(0, _REPO_ROOT)
 
+from scripts import audit_common
 from scripts import vendor_contract as vc
 
 SCHEMA_VERSION = 1
 CONTRACT_NAME = "genome-delivery"
 CONTRACT_VERSION = "1.0.0"
 LEGACY_CONTRACT_VERSION = "0"
+PROVENANCE_SCHEMA_VERSION = 1
+PROVENANCE_RULE_VERSION = "genome-delivery-v1"
+PROVENANCE_MODE_DEFAULT = "offline_audit"
 
 REASON_INVALID_FORMAT = "invalid_format"
+REASON_INVALID_DIGEST = "invalid_digest"
 REASON_CONFLATION = "conflation_violation"
 REASON_PRIVATE_FIELD = "forbidden_private_field"
 REASON_CUTOFF_DRIFT = "cutoff_metric_drift"
+REASON_RELEASE_FENCE = "release_fence_violation"
 
-_HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
-_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+VERIFICATION_STATUSES = frozenset({"verified", "unverified", "failed"})
+SIGNOFF_STATUSES = frozenset({"signed", "pending_signoff", "rejected"})
+
+_HEX40_RE = re.compile(r"\A[0-9a-f]{40}\Z")
+_HEX64_RE = re.compile(r"\A[0-9a-f]{64}\Z")
 _PACK_PATH_RE = re.compile(r"^docs/contracts/[a-z0-9-]+/v[1-9][0-9]*$")
 _LOCK_KEYS = frozenset(
     {"repo", "path", "commit", "schema_version", "manifest_sha256"}
@@ -157,6 +170,112 @@ _REPRO_DIFF_KEYS = frozenset(
         "substitutions",
         "incomplete",
     }
+)
+_CANDIDATE_FREEZE_DIGEST_KEYS = frozenset(
+    {
+        "bot_commit_sha",
+        "wheel_sha256",
+        "execution_runtime_archive_sha256",
+        "execution_runtime_manifest_sha256",
+        "delivery_pack_manifest_sha256",
+    }
+)
+_CANDIDATE_FREEZE_SHA256_KEYS = (
+    "wheel_sha256",
+    "execution_runtime_archive_sha256",
+    "execution_runtime_manifest_sha256",
+    "delivery_pack_manifest_sha256",
+)
+_RELEASE_FENCE_KEYS = frozenset(
+    {
+        "a20_status",
+        "platform_enforcement",
+        "release_owner_signoff",
+        "release_allowed",
+    }
+)
+_GROUP_PROV_KEYS = frozenset(
+    {
+        "formal_group_count",
+        "formal_group_ids",
+        "formal_file_count",
+        "formal_missing_by_run",
+        "formal_groups",
+        "supplemental_group_count",
+        "supplemental_group_ids",
+        "supplemental_file_count",
+        "late_supplemental_group_count",
+        "supplemental_groups",
+    }
+)
+_GROUP_PROV_ENTRY_KEYS = frozenset(
+    {
+        "run_id",
+        "group_id",
+        "category",
+        "source_execution_id",
+        "source_attempt_seq",
+        "group_revision",
+        "delivered_late",
+        "linked_late",
+        "file_count",
+        "file_digests",
+    }
+)
+_FILE_DIGEST_ENTRY_KEYS = frozenset(
+    {
+        "file_id",
+        "item",
+        "category",
+        "content_digest",
+        "delivered_late",
+    }
+)
+_REPRO_SUMMARY_KEYS = frozenset(
+    {
+        "total_runs",
+        "incomplete_runs",
+        "runs_with_missing_items",
+        "runs_with_substitutions",
+        "by_run",
+    }
+)
+_AXES_SUMMARY_KEYS = frozenset({"total_runs", "axes", "by_run"})
+_AXES_RUN_ENTRY_KEYS = frozenset(
+    {
+        "axes",
+        "complete",
+        "bot_ready",
+        "web_owner_readable",
+        "historical_service",
+        "service",
+        "current_goal_met",
+        "reusable",
+        "legacy_record",
+        "late",
+        "retracted",
+    }
+)
+_SIDECAR_REQUIRED_KEYS = frozenset(
+    {
+        "schema_version",
+        "rule_version",
+        "mode",
+        "source_sha256",
+        "outputs",
+        "contract_name",
+        "contract_generation",
+        "contract_version",
+        "group_provenance",
+        "reproduction_diff",
+        "verdict_axes_summary",
+        "candidate_freeze_digest",
+        "release_fence",
+    }
+)
+_SIDECAR_OPTIONAL_KEYS = frozenset({"denominators", "exclusions"})
+_NON_REUSABLE_AXIS_VALUES = frozenset(
+    {"ineligible", "invalidated", "historical_only"}
 )
 
 
@@ -316,7 +435,7 @@ def find_forbidden_private_fields(
                 if isinstance(key, str) and key in forbidden:
                     hits.add(key)
                 stack.append(value)
-        elif isinstance(current, list):
+        elif isinstance(current, (list, tuple)):
             stack.extend(current)
     return tuple(sorted(hits))
 
@@ -632,3 +751,1313 @@ def verify_dual_cutoff_replay(
             "late_supplemented_runs"
         ],
     }
+
+
+def _require_non_empty_str(obj: Mapping[str, Any], key: str, path: str) -> str:
+    val = _require_str(obj, key, path)
+    if not val.strip():
+        _fail(REASON_INVALID_FORMAT, f"{path}.{key}", "expected non-empty str")
+    return val
+
+
+def _require_non_neg_int(obj: Mapping[str, Any], key: str, path: str) -> int:
+    val = obj.get(key)
+    if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.{key}",
+            "expected non-negative int",
+        )
+    return val
+
+
+def _require_hex40(value: Any, path: str) -> str:
+    if not isinstance(value, str) or not _HEX40_RE.fullmatch(value):
+        _fail(
+            REASON_INVALID_DIGEST,
+            path,
+            "expected lowercase 40-char hexadecimal commit SHA",
+        )
+    return value
+
+
+def _require_hex64(value: Any, path: str) -> str:
+    if not isinstance(value, str) or not _HEX64_RE.fullmatch(value):
+        _fail(
+            REASON_INVALID_DIGEST,
+            path,
+            "expected lowercase 64-char SHA-256 hexadecimal digest",
+        )
+    return value
+
+
+def _validate_provenance_map_key(key: Any, path: str) -> str:
+    if (
+        not isinstance(key, str)
+        or not key.strip()
+        or key != key.strip()
+        or "/" in key
+        or "\\" in key
+        or ".." in key
+        or key == "."
+    ):
+        _fail(REASON_INVALID_FORMAT, path, f"invalid provenance key {key!r}")
+    return key
+
+
+def _resolve_sha256_input(value: str | os.PathLike[str], path: str) -> str:
+    if isinstance(value, os.PathLike):
+        raw_path = Path(value)
+        try:
+            audit_common.reject_symlink_components(raw_path)
+            st = raw_path.lstat()
+        except (OSError, ValueError) as exc:
+            raise GenomeDeliveryContractError(
+                REASON_INVALID_FORMAT, path, str(exc)
+            ) from exc
+        if not stat.S_ISREG(st.st_mode):
+            _fail(REASON_INVALID_FORMAT, path, "digest input is not a file")
+        return audit_common.sha256_file(raw_path)
+    return _require_hex64(value, path)
+
+
+def build_candidate_freeze_digest(
+    *,
+    bot_commit_sha: str,
+    wheel_sha256: str | os.PathLike[str],
+    execution_runtime_archive_sha256: str | os.PathLike[str],
+    execution_runtime_manifest_sha256: str | os.PathLike[str],
+    delivery_pack_manifest_sha256: str | os.PathLike[str],
+) -> dict[str, str]:
+    """Build and validate a five-field candidate freeze digest block."""
+    raw = {
+        "bot_commit_sha": bot_commit_sha,
+        "wheel_sha256": _resolve_sha256_input(
+            wheel_sha256, "candidate_freeze_digest.wheel_sha256"
+        ),
+        "execution_runtime_archive_sha256": _resolve_sha256_input(
+            execution_runtime_archive_sha256,
+            "candidate_freeze_digest.execution_runtime_archive_sha256",
+        ),
+        "execution_runtime_manifest_sha256": _resolve_sha256_input(
+            execution_runtime_manifest_sha256,
+            "candidate_freeze_digest.execution_runtime_manifest_sha256",
+        ),
+        "delivery_pack_manifest_sha256": _resolve_sha256_input(
+            delivery_pack_manifest_sha256,
+            "candidate_freeze_digest.delivery_pack_manifest_sha256",
+        ),
+    }
+    return validate_candidate_freeze_digest(raw)
+
+
+def _reject_forbidden_fields(
+    payload: Any,
+    path: str,
+    forbidden: frozenset[str] = _FORBIDDEN_PRIVATE_FIELDS,
+) -> None:
+    leaked = find_forbidden_private_fields(payload, forbidden=forbidden)
+    if leaked:
+        _fail(
+            REASON_PRIVATE_FIELD,
+            f"{path}.{leaked[0]}",
+            "private key leaked",
+        )
+
+
+def validate_candidate_freeze_digest(
+    digest: Any,
+    *,
+    path: str = "candidate_freeze_digest",
+    expected_lock: Mapping[str, Any] | None = None,
+    forbidden: frozenset[str] = _FORBIDDEN_PRIVATE_FIELDS,
+) -> dict[str, str]:
+    """Strictly validate candidate freeze commit SHA and SHA-256 digests."""
+    _reject_forbidden_fields(digest, path, forbidden)
+    if not isinstance(digest, Mapping):
+        _fail(REASON_INVALID_FORMAT, path, "expected JSON object")
+    if set(digest) != _CANDIDATE_FREEZE_DIGEST_KEYS:
+        _fail(
+            REASON_INVALID_FORMAT,
+            path,
+            "invalid candidate_freeze_digest keys",
+        )
+    out: dict[str, str] = {
+        "bot_commit_sha": _require_hex40(
+            digest["bot_commit_sha"], f"{path}.bot_commit_sha"
+        )
+    }
+    for key in _CANDIDATE_FREEZE_SHA256_KEYS:
+        out[key] = _require_hex64(digest[key], f"{path}.{key}")
+    if expected_lock is not None:
+        if not isinstance(expected_lock, Mapping):
+            _fail(REASON_INVALID_FORMAT, "expected_lock", "expected mapping")
+        lock_commit = _require_hex40(
+            expected_lock.get("commit"), "expected_lock.commit"
+        )
+        lock_manifest = _require_hex64(
+            expected_lock.get("manifest_sha256"),
+            "expected_lock.manifest_sha256",
+        )
+        if out["bot_commit_sha"] != lock_commit:
+            _fail(
+                REASON_INVALID_DIGEST,
+                f"{path}.bot_commit_sha",
+                "bot_commit_sha does not match expected lock commit",
+            )
+        if out["delivery_pack_manifest_sha256"] != lock_manifest:
+            _fail(
+                REASON_INVALID_DIGEST,
+                f"{path}.delivery_pack_manifest_sha256",
+                "delivery_pack_manifest_sha256 does not match expected lock",
+            )
+    return out
+
+
+def build_release_fence(
+    *,
+    a20_status: str = "unverified",
+    platform_enforcement: str = "unverified",
+    release_owner_signoff: str = "pending_signoff",
+    release_allowed: bool = False,
+) -> dict[str, Any]:
+    """Build a conservative fail-closed release fence record."""
+    return validate_release_fence(
+        {
+            "a20_status": a20_status,
+            "platform_enforcement": platform_enforcement,
+            "release_owner_signoff": release_owner_signoff,
+            "release_allowed": release_allowed,
+        }
+    )
+
+
+def validate_release_fence(
+    fence: Any,
+    *,
+    path: str = "release_fence",
+    forbidden: frozenset[str] = _FORBIDDEN_PRIVATE_FIELDS,
+) -> dict[str, Any]:
+    """Reject release_allowed=True unless every conservative gate is passed."""
+    _reject_forbidden_fields(fence, path, forbidden)
+    if not isinstance(fence, Mapping):
+        _fail(REASON_INVALID_FORMAT, path, "expected JSON object")
+    if set(fence) != _RELEASE_FENCE_KEYS:
+        _fail(REASON_INVALID_FORMAT, path, "invalid release_fence keys")
+    a20_status = _require_str(fence, "a20_status", path)
+    if a20_status not in VERIFICATION_STATUSES:
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.a20_status",
+            f"unsupported a20_status {a20_status!r}",
+        )
+    platform_enforcement = _require_str(fence, "platform_enforcement", path)
+    if platform_enforcement not in VERIFICATION_STATUSES:
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.platform_enforcement",
+            f"unsupported platform_enforcement {platform_enforcement!r}",
+        )
+    release_owner_signoff = _require_str(fence, "release_owner_signoff", path)
+    if release_owner_signoff not in SIGNOFF_STATUSES:
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.release_owner_signoff",
+            f"unsupported release_owner_signoff {release_owner_signoff!r}",
+        )
+    release_allowed = _require_bool(fence, "release_allowed", path)
+    blocking: list[str] = []
+    if a20_status != "verified":
+        blocking.append(f"a20_status={a20_status!r}")
+    if platform_enforcement != "verified":
+        blocking.append(f"platform_enforcement={platform_enforcement!r}")
+    if release_owner_signoff != "signed":
+        blocking.append(f"release_owner_signoff={release_owner_signoff!r}")
+    if release_allowed and blocking:
+        _fail(
+            REASON_RELEASE_FENCE,
+            f"{path}.release_allowed",
+            "release_allowed=True rejected while gates remain unsatisfied: "
+            + ", ".join(blocking),
+        )
+    return {
+        "a20_status": a20_status,
+        "platform_enforcement": platform_enforcement,
+        "release_owner_signoff": release_owner_signoff,
+        "release_allowed": release_allowed,
+    }
+
+
+def _validate_group_prov_entry(
+    entry: Any, *, expected_category: str, path: str
+) -> dict[str, Any]:
+    if not isinstance(entry, Mapping):
+        _fail(REASON_INVALID_FORMAT, path, "expected group provenance object")
+    if set(entry) != _GROUP_PROV_ENTRY_KEYS:
+        _fail(REASON_INVALID_FORMAT, path, "invalid group provenance keys")
+    run_id = _require_non_empty_str(entry, "run_id", path)
+    group_id = _require_non_empty_str(entry, "group_id", path)
+    category = _require_str(entry, "category", path)
+    if category != expected_category:
+        _fail(
+            REASON_CONFLATION,
+            f"{path}.category",
+            f"expected {expected_category!r}, got {category!r}",
+        )
+    source_execution_id = _require_non_empty_str(
+        entry, "source_execution_id", path
+    )
+    source_attempt_seq = _require_non_neg_int(
+        entry, "source_attempt_seq", path
+    )
+    group_revision = _require_non_neg_int(entry, "group_revision", path)
+    delivered_late = _require_bool(entry, "delivered_late", path)
+    linked_late = _require_bool(entry, "linked_late", path)
+    if expected_category == "formal" and linked_late:
+        _fail(
+            REASON_CONFLATION,
+            f"{path}.linked_late",
+            "formal group cannot be linked_late",
+        )
+    file_count = _require_non_neg_int(entry, "file_count", path)
+    file_digests = entry.get("file_digests")
+    if not isinstance(file_digests, list):
+        _fail(REASON_INVALID_FORMAT, f"{path}.file_digests", "expected list")
+    if len(file_digests) != file_count:
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.file_count",
+            "file_count does not match file_digests length",
+        )
+    validated_files: list[dict[str, Any]] = []
+    for idx, fobj in enumerate(file_digests):
+        fpath = f"{path}.file_digests[{idx}]"
+        if not isinstance(fobj, Mapping):
+            _fail(REASON_INVALID_FORMAT, fpath, "expected file digest object")
+        if set(fobj) != _FILE_DIGEST_ENTRY_KEYS:
+            _fail(REASON_INVALID_FORMAT, fpath, "invalid file digest keys")
+        f_cat = _require_str(fobj, "category", fpath)
+        if f_cat != expected_category:
+            _fail(
+                REASON_CONFLATION,
+                f"{fpath}.category",
+                f"expected {expected_category!r}, got {f_cat!r}",
+            )
+        validated_files.append(
+            {
+                "file_id": _require_non_empty_str(fobj, "file_id", fpath),
+                "item": _require_non_empty_str(fobj, "item", fpath),
+                "category": f_cat,
+                "content_digest": _require_hex64(
+                    fobj.get("content_digest"), f"{fpath}.content_digest"
+                ),
+                "delivered_late": _require_bool(
+                    fobj, "delivered_late", fpath
+                ),
+            }
+        )
+    return {
+        "run_id": run_id,
+        "group_id": group_id,
+        "category": category,
+        "source_execution_id": source_execution_id,
+        "source_attempt_seq": source_attempt_seq,
+        "group_revision": group_revision,
+        "delivered_late": delivered_late,
+        "linked_late": linked_late,
+        "file_count": file_count,
+        "file_digests": validated_files,
+    }
+
+
+def validate_group_provenance(
+    group_provenance: Any,
+    *,
+    path: str = "group_provenance",
+    forbidden: frozenset[str] = _FORBIDDEN_PRIVATE_FIELDS,
+) -> dict[str, Any]:
+    """Validate strictly separated formal and supplemental group provenance."""
+    _reject_forbidden_fields(group_provenance, path, forbidden)
+    if not isinstance(group_provenance, Mapping):
+        _fail(REASON_INVALID_FORMAT, path, "expected JSON object")
+    if set(group_provenance) != _GROUP_PROV_KEYS:
+        _fail(REASON_INVALID_FORMAT, path, "invalid group_provenance keys")
+    formal_raw = group_provenance.get("formal_groups")
+    supp_raw = group_provenance.get("supplemental_groups")
+    if not isinstance(formal_raw, list):
+        _fail(REASON_INVALID_FORMAT, f"{path}.formal_groups", "expected list")
+    if not isinstance(supp_raw, list):
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.supplemental_groups",
+            "expected list",
+        )
+    formal_groups = [
+        _validate_group_prov_entry(
+            item,
+            expected_category="formal",
+            path=f"{path}.formal_groups[{idx}]",
+        )
+        for idx, item in enumerate(formal_raw)
+    ]
+    supplemental_groups = [
+        _validate_group_prov_entry(
+            item,
+            expected_category="supplemental",
+            path=f"{path}.supplemental_groups[{idx}]",
+        )
+        for idx, item in enumerate(supp_raw)
+    ]
+    formal_pairs: set[tuple[str, str]] = set()
+    formal_file_pairs: set[tuple[str, str]] = set()
+    for idx, entry in enumerate(formal_groups):
+        pair = (entry["run_id"], entry["group_id"])
+        if pair in formal_pairs:
+            _fail(
+                REASON_CONFLATION,
+                f"{path}.formal_groups[{idx}].group_id",
+                f"duplicate formal group {pair}",
+            )
+        formal_pairs.add(pair)
+        for fobj in entry["file_digests"]:
+            formal_file_pairs.add((entry["run_id"], fobj["file_id"]))
+    supp_pairs: set[tuple[str, str]] = set()
+    for idx, entry in enumerate(supplemental_groups):
+        pair = (entry["run_id"], entry["group_id"])
+        if pair in formal_pairs:
+            _fail(
+                REASON_CONFLATION,
+                f"{path}.supplemental_groups[{idx}].group_id",
+                f"group appears in both formal and supplemental sets: {pair}",
+            )
+        if pair in supp_pairs:
+            _fail(
+                REASON_CONFLATION,
+                f"{path}.supplemental_groups[{idx}].group_id",
+                f"duplicate supplemental group {pair}",
+            )
+        supp_pairs.add(pair)
+        for fidx, fobj in enumerate(entry["file_digests"]):
+            fpair = (entry["run_id"], fobj["file_id"])
+            if fpair in formal_file_pairs:
+                _fail(
+                    REASON_CONFLATION,
+                    f"{path}.supplemental_groups[{idx}].file_digests[{fidx}]",
+                    f"file appears in both formal and supplemental: {fpair}",
+                )
+
+    formal_group_count = _require_non_neg_int(
+        group_provenance, "formal_group_count", path
+    )
+    if formal_group_count != len(formal_groups):
+        _fail(
+            REASON_CONFLATION,
+            f"{path}.formal_group_count",
+            "formal_group_count mismatches formal_groups length",
+        )
+    formal_group_ids = group_provenance.get("formal_group_ids")
+    if not isinstance(formal_group_ids, list) or not all(
+        isinstance(item, str) for item in formal_group_ids
+    ):
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.formal_group_ids",
+            "expected list[str]",
+        )
+    if formal_group_ids != [g["group_id"] for g in formal_groups]:
+        _fail(
+            REASON_CONFLATION,
+            f"{path}.formal_group_ids",
+            "formal_group_ids mismatches formal_groups entries",
+        )
+    formal_file_count = _require_non_neg_int(
+        group_provenance, "formal_file_count", path
+    )
+    if formal_file_count != sum(g["file_count"] for g in formal_groups):
+        _fail(
+            REASON_CONFLATION,
+            f"{path}.formal_file_count",
+            "formal_file_count mismatches formal_groups file counts",
+        )
+
+    supp_group_count = _require_non_neg_int(
+        group_provenance, "supplemental_group_count", path
+    )
+    if supp_group_count != len(supplemental_groups):
+        _fail(
+            REASON_CONFLATION,
+            f"{path}.supplemental_group_count",
+            "supplemental_group_count mismatches supplemental_groups length",
+        )
+    supp_group_ids = group_provenance.get("supplemental_group_ids")
+    if not isinstance(supp_group_ids, list) or not all(
+        isinstance(item, str) for item in supp_group_ids
+    ):
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.supplemental_group_ids",
+            "expected list[str]",
+        )
+    if supp_group_ids != [g["group_id"] for g in supplemental_groups]:
+        _fail(
+            REASON_CONFLATION,
+            f"{path}.supplemental_group_ids",
+            "supplemental_group_ids mismatches supplemental_groups entries",
+        )
+    supp_file_count = _require_non_neg_int(
+        group_provenance, "supplemental_file_count", path
+    )
+    if supp_file_count != sum(g["file_count"] for g in supplemental_groups):
+        _fail(
+            REASON_CONFLATION,
+            f"{path}.supplemental_file_count",
+            "supplemental_file_count mismatches supplemental file counts",
+        )
+    late_supp_count = _require_non_neg_int(
+        group_provenance, "late_supplemental_group_count", path
+    )
+    expected_late_supp = sum(
+        1
+        for g in supplemental_groups
+        if g["delivered_late"] or g["linked_late"]
+    )
+    if late_supp_count != expected_late_supp:
+        _fail(
+            REASON_CONFLATION,
+            f"{path}.late_supplemental_group_count",
+            "late_supplemental_group_count mismatches late flags",
+        )
+
+    missing_raw = group_provenance.get("formal_missing_by_run")
+    if not isinstance(missing_raw, Mapping):
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.formal_missing_by_run",
+            "expected mapping",
+        )
+    missing_by_run: dict[str, list[str]] = {}
+    for run_id, items in missing_raw.items():
+        if not isinstance(run_id, str) or not run_id.strip():
+            _fail(
+                REASON_INVALID_FORMAT,
+                f"{path}.formal_missing_by_run",
+                "expected non-empty run_id keys",
+            )
+        if not isinstance(items, list) or not all(
+            isinstance(item, str) for item in items
+        ):
+            _fail(
+                REASON_INVALID_FORMAT,
+                f"{path}.formal_missing_by_run.{run_id}",
+                "expected list[str]",
+            )
+        missing_by_run[run_id] = list(items)
+
+    return {
+        "formal_group_count": formal_group_count,
+        "formal_group_ids": list(formal_group_ids),
+        "formal_file_count": formal_file_count,
+        "formal_missing_by_run": missing_by_run,
+        "formal_groups": formal_groups,
+        "supplemental_group_count": supp_group_count,
+        "supplemental_group_ids": list(supp_group_ids),
+        "supplemental_file_count": supp_file_count,
+        "late_supplemental_group_count": late_supp_count,
+        "supplemental_groups": supplemental_groups,
+    }
+
+
+def _validate_repro_diff_obj(entry: Any, path: str) -> dict[str, Any]:
+    if not isinstance(entry, Mapping) or set(entry) != _REPRO_DIFF_KEYS:
+        _fail(REASON_INVALID_FORMAT, path, "invalid reproduction_diff keys")
+    out: dict[str, Any] = {}
+    for list_key in ("promised_items", "provided_items", "missing_items"):
+        items = entry.get(list_key)
+        if not isinstance(items, list) or not all(
+            isinstance(item, str) for item in items
+        ):
+            _fail(
+                REASON_INVALID_FORMAT,
+                f"{path}.{list_key}",
+                "expected list[str]",
+            )
+        out[list_key] = list(items)
+    substitutions = entry.get("substitutions")
+    if not isinstance(substitutions, list):
+        _fail(
+            REASON_INVALID_FORMAT, f"{path}.substitutions", "expected list"
+        )
+    out["substitutions"] = list(substitutions)
+    incomplete = _require_bool(entry, "incomplete", path)
+    if out["missing_items"] and not incomplete:
+        _fail(
+            REASON_CONFLATION,
+            f"{path}.incomplete",
+            "missing reproduction items cannot be marked incomplete=False",
+        )
+    out["incomplete"] = incomplete
+    return out
+
+
+def validate_reproduction_diff_summary(
+    summary: Any,
+    *,
+    path: str = "reproduction_diff",
+    forbidden: frozenset[str] = _FORBIDDEN_PRIVATE_FIELDS,
+) -> dict[str, Any]:
+    """Validate batch reproduction_diff summary and per-run records."""
+    _reject_forbidden_fields(summary, path, forbidden)
+    if not isinstance(summary, Mapping) or set(summary) != _REPRO_SUMMARY_KEYS:
+        _fail(REASON_INVALID_FORMAT, path, "invalid reproduction_diff keys")
+    by_run_raw = summary.get("by_run")
+    if not isinstance(by_run_raw, Mapping):
+        _fail(REASON_INVALID_FORMAT, f"{path}.by_run", "expected mapping")
+    by_run: dict[str, dict[str, Any]] = {}
+    for run_id, entry in by_run_raw.items():
+        if not isinstance(run_id, str) or not run_id.strip():
+            _fail(
+                REASON_INVALID_FORMAT,
+                f"{path}.by_run",
+                "expected non-empty run_id keys",
+            )
+        by_run[run_id] = _validate_repro_diff_obj(
+            entry, f"{path}.by_run.{run_id}"
+        )
+    total_runs = _require_non_neg_int(summary, "total_runs", path)
+    incomplete_runs = _require_non_neg_int(summary, "incomplete_runs", path)
+    missing_runs = _require_non_neg_int(
+        summary, "runs_with_missing_items", path
+    )
+    sub_runs = _require_non_neg_int(summary, "runs_with_substitutions", path)
+    if total_runs != len(by_run):
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.total_runs",
+            "total_runs mismatches by_run length",
+        )
+    if incomplete_runs != sum(
+        1 for item in by_run.values() if item["incomplete"]
+    ):
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.incomplete_runs",
+            "incomplete_runs mismatches by_run records",
+        )
+    if missing_runs != sum(
+        1 for item in by_run.values() if item["missing_items"]
+    ):
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.runs_with_missing_items",
+            "runs_with_missing_items mismatches by_run records",
+        )
+    if sub_runs != sum(
+        1 for item in by_run.values() if item["substitutions"]
+    ):
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.runs_with_substitutions",
+            "runs_with_substitutions mismatches by_run records",
+        )
+    return {
+        "total_runs": total_runs,
+        "incomplete_runs": incomplete_runs,
+        "runs_with_missing_items": missing_runs,
+        "runs_with_substitutions": sub_runs,
+        "by_run": by_run,
+    }
+
+
+def validate_verdict_axes_summary(
+    summary: Any,
+    *,
+    path: str = "verdict_axes_summary",
+    forbidden: frozenset[str] = _FORBIDDEN_PRIVATE_FIELDS,
+) -> dict[str, Any]:
+    """Validate 6 independent verdict axes summary and per-run invariants."""
+    _reject_forbidden_fields(summary, path, forbidden)
+    if not isinstance(summary, Mapping) or set(summary) != _AXES_SUMMARY_KEYS:
+        _fail(
+            REASON_INVALID_FORMAT, path, "invalid verdict_axes_summary keys"
+        )
+    total_runs = _require_non_neg_int(summary, "total_runs", path)
+    axes_raw = summary.get("axes")
+    if not isinstance(axes_raw, Mapping) or set(axes_raw) != set(
+        _VERDICT_AXES
+    ):
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.axes",
+            "axes must contain all 6 independent verdict axes",
+        )
+    axes_counts: dict[str, dict[str, int]] = {}
+    for axis_name in _VERDICT_AXES:
+        hist = axes_raw[axis_name]
+        apath = f"{path}.axes.{axis_name}"
+        if not isinstance(hist, Mapping):
+            _fail(REASON_INVALID_FORMAT, apath, "expected axis count mapping")
+        clean_hist: dict[str, int] = {}
+        for label, count in hist.items():
+            if not isinstance(label, str) or not label.strip():
+                _fail(REASON_INVALID_FORMAT, apath, "expected non-empty label")
+            if isinstance(count, bool) or not isinstance(count, int):
+                _fail(
+                    REASON_INVALID_FORMAT,
+                    f"{apath}.{label}",
+                    "expected positive int count",
+                )
+            if count <= 0:
+                _fail(
+                    REASON_INVALID_FORMAT,
+                    f"{apath}.{label}",
+                    "axis count must be positive",
+                )
+            clean_hist[label] = count
+        if sum(clean_hist.values()) != total_runs:
+            _fail(
+                REASON_CONFLATION,
+                apath,
+                "axis count sum mismatches total_runs",
+            )
+        axes_counts[axis_name] = clean_hist
+
+    by_run_raw = summary.get("by_run")
+    if not isinstance(by_run_raw, Mapping):
+        _fail(REASON_INVALID_FORMAT, f"{path}.by_run", "expected mapping")
+    if len(by_run_raw) != total_runs:
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.total_runs",
+            "total_runs mismatches by_run length",
+        )
+    computed_axes: dict[str, dict[str, int]] = {
+        axis_name: {} for axis_name in _VERDICT_AXES
+    }
+    by_run: dict[str, dict[str, Any]] = {}
+    for run_id, entry in by_run_raw.items():
+        if not isinstance(run_id, str) or not run_id.strip():
+            _fail(
+                REASON_INVALID_FORMAT,
+                f"{path}.by_run",
+                "expected non-empty run_id keys",
+            )
+        rpath = f"{path}.by_run.{run_id}"
+        if (
+            not isinstance(entry, Mapping)
+            or set(entry) != _AXES_RUN_ENTRY_KEYS
+        ):
+            _fail(REASON_INVALID_FORMAT, rpath, "invalid run axes entry keys")
+        run_axes_raw = entry.get("axes")
+        if not isinstance(run_axes_raw, Mapping) or set(run_axes_raw) != set(
+            _VERDICT_AXES
+        ):
+            _fail(
+                REASON_INVALID_FORMAT,
+                f"{rpath}.axes",
+                "run axes must contain all 6 axes",
+            )
+        run_axes = {
+            axis_name: _require_non_empty_str(
+                run_axes_raw, axis_name, f"{rpath}.axes"
+            )
+            for axis_name in _VERDICT_AXES
+        }
+        complete = _require_bool(entry, "complete", rpath)
+        bot_ready = _require_bool(entry, "bot_ready", rpath)
+        web_owner_readable = _require_bool(entry, "web_owner_readable", rpath)
+        historical_service = _require_non_empty_str(
+            entry, "historical_service", rpath
+        )
+        service = _require_non_empty_str(entry, "service", rpath)
+        current_goal_met = _require_bool(entry, "current_goal_met", rpath)
+        reusable = _require_bool(entry, "reusable", rpath)
+        legacy_record = _require_bool(entry, "legacy_record", rpath)
+        late = _require_bool(entry, "late", rpath)
+        retracted = _require_bool(entry, "retracted", rpath)
+        if bot_ready and not web_owner_readable:
+            if service == "success" or run_axes["service"] == "success":
+                _fail(
+                    REASON_CONFLATION,
+                    f"{rpath}.service",
+                    "bot_ready without web_owner_readable cannot be success",
+                )
+            if complete:
+                _fail(
+                    REASON_CONFLATION,
+                    f"{rpath}.complete",
+                    "bot_ready without web_owner_readable cannot be complete",
+                )
+        if legacy_record and reusable:
+            _fail(
+                REASON_CONFLATION,
+                f"{rpath}.reusable",
+                "legacy_record cannot be automatically reusable",
+            )
+        if retracted and reusable:
+            _fail(
+                REASON_CONFLATION,
+                f"{rpath}.reusable",
+                "retracted run cannot be reusable",
+            )
+        if run_axes["reuse"] in _NON_REUSABLE_AXIS_VALUES and reusable:
+            reuse_val = run_axes["reuse"]
+            _fail(
+                REASON_CONFLATION,
+                f"{rpath}.reusable",
+                f"reusable=True conflicts with axes.reuse={reuse_val!r}",
+            )
+        if run_axes["goal"] == "unmet" and current_goal_met:
+            _fail(
+                REASON_CONFLATION,
+                f"{rpath}.current_goal_met",
+                "current_goal_met=True conflicts with axes.goal='unmet'",
+            )
+        for axis_name, label in run_axes.items():
+            computed_axes[axis_name][label] = (
+                computed_axes[axis_name].get(label, 0) + 1
+            )
+        by_run[run_id] = {
+            "axes": run_axes,
+            "complete": complete,
+            "bot_ready": bot_ready,
+            "web_owner_readable": web_owner_readable,
+            "historical_service": historical_service,
+            "service": service,
+            "current_goal_met": current_goal_met,
+            "reusable": reusable,
+            "legacy_record": legacy_record,
+            "late": late,
+            "retracted": retracted,
+        }
+    if computed_axes != axes_counts:
+        _fail(
+            REASON_CONFLATION,
+            f"{path}.axes",
+            "axes summary counts disagree with by_run entries",
+        )
+    return {
+        "total_runs": total_runs,
+        "axes": axes_counts,
+        "by_run": by_run,
+    }
+
+
+def _extract_group_provenance_entry(
+    run_id: str, group: Mapping[str, Any], *, path: str
+) -> dict[str, Any]:
+    file_digests: list[dict[str, Any]] = []
+    for idx, fobj in enumerate(group["files"]):
+        fpath = f"{path}.files[{idx}]"
+        file_digests.append(
+            {
+                "file_id": _require_non_empty_str(fobj, "file_id", fpath),
+                "item": _require_non_empty_str(fobj, "item", fpath),
+                "category": _require_str(fobj, "category", fpath),
+                "content_digest": _require_hex64(
+                    fobj.get("content_digest"), f"{fpath}.content_digest"
+                ),
+                "delivered_late": _require_bool(
+                    fobj, "delivered_late", fpath
+                ),
+            }
+        )
+    return {
+        "run_id": run_id,
+        "group_id": _require_non_empty_str(group, "group_id", path),
+        "category": _require_str(group, "category", path),
+        "source_execution_id": _require_non_empty_str(
+            group, "source_execution_id", path
+        ),
+        "source_attempt_seq": _require_non_neg_int(
+            group, "source_attempt_seq", path
+        ),
+        "group_revision": _require_non_neg_int(group, "group_revision", path),
+        "delivered_late": _require_bool(group, "delivered_late", path),
+        "linked_late": _require_bool(group, "linked_late", path),
+        "file_count": len(file_digests),
+        "file_digests": file_digests,
+    }
+
+
+def build_delivery_provenance_sidecar(
+    views: list[Mapping[str, Any]],
+    *,
+    source_sha256: Mapping[str, Path | str],
+    outputs: Mapping[str, str],
+    candidate_freeze_digest: Mapping[str, Any],
+    release_fence: Mapping[str, Any] | None = None,
+    schema_version: int = PROVENANCE_SCHEMA_VERSION,
+    rule_version: str = PROVENANCE_RULE_VERSION,
+    mode: str = PROVENANCE_MODE_DEFAULT,
+    denominators: Mapping[str, Any] | None = None,
+    exclusions: Mapping[str, Any] | None = None,
+    forbidden: frozenset[str] = _FORBIDDEN_PRIVATE_FIELDS,
+    expected_lock: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build and strictly validate a genome_delivery provenance sidecar."""
+    for label, section in (
+        ("source_sha256", source_sha256),
+        ("outputs", outputs),
+        ("candidate_freeze_digest", candidate_freeze_digest),
+        ("release_fence", release_fence),
+        ("denominators", denominators),
+        ("exclusions", exclusions),
+    ):
+        _reject_forbidden_fields(section, label, forbidden)
+    if not isinstance(views, list):
+        _fail(REASON_INVALID_FORMAT, "views", "expected list of views")
+    validated_views: list[dict[str, Any]] = []
+    seen_runs: set[str] = set()
+    for idx, view in enumerate(views):
+        vpath = f"views[{idx}]"
+        checked = validate_delivery_view(view, path=vpath, forbidden=forbidden)
+        if checked["contract_mode"] != "v2":
+            _fail(
+                REASON_INVALID_FORMAT,
+                f"{vpath}.contract_mode",
+                "provenance sidecar requires confirmed v2 delivery views",
+            )
+        run_id = _require_non_empty_str(checked, "run_id", vpath)
+        if run_id in seen_runs:
+            _fail(
+                REASON_CONFLATION,
+                f"{vpath}.run_id",
+                f"duplicate run_id {run_id!r} in provenance sidecar batch",
+            )
+        seen_runs.add(run_id)
+        validated_views.append(checked)
+
+    formal_groups: list[dict[str, Any]] = []
+    supplemental_groups: list[dict[str, Any]] = []
+    formal_missing_by_run: dict[str, list[str]] = {}
+    repro_by_run: dict[str, dict[str, Any]] = {}
+    axes_counts: dict[str, dict[str, int]] = {
+        axis_name: {} for axis_name in _VERDICT_AXES
+    }
+    axes_by_run: dict[str, dict[str, Any]] = {}
+
+    for idx, view in enumerate(validated_views):
+        run_id = str(view["run_id"])
+        for gidx, group in enumerate(view["formal_groups"]):
+            formal_groups.append(
+                _extract_group_provenance_entry(
+                    run_id,
+                    group,
+                    path=f"views[{idx}].formal_groups[{gidx}]",
+                )
+            )
+        for gidx, group in enumerate(view["supplements"]):
+            supplemental_groups.append(
+                _extract_group_provenance_entry(
+                    run_id,
+                    group,
+                    path=f"views[{idx}].supplements[{gidx}]",
+                )
+            )
+        formal_missing_by_run[run_id] = list(view["formal_missing"])
+        repro_by_run[run_id] = _validate_repro_diff_obj(
+            view["reproduction_diff"],
+            path=f"views[{idx}].reproduction_diff",
+        )
+        run_axes = {axis: str(view["axes"][axis]) for axis in _VERDICT_AXES}
+        for axis, label in run_axes.items():
+            axes_counts[axis][label] = axes_counts[axis].get(label, 0) + 1
+        axes_by_run[run_id] = {
+            "axes": run_axes,
+            "complete": view["complete"],
+            "bot_ready": view["bot_ready"],
+            "web_owner_readable": view["web_owner_readable"],
+            "historical_service": view["historical_service"],
+            "service": view["service"],
+            "current_goal_met": view["current_goal_met"],
+            "reusable": view["reusable"],
+            "legacy_record": view["legacy_record"],
+            "late": view["late"],
+            "retracted": view["retracted"],
+        }
+
+    norm_sources: dict[str, str] = {}
+    if not isinstance(source_sha256, Mapping):
+        _fail(REASON_INVALID_FORMAT, "source_sha256", "expected mapping")
+    for key, val in source_sha256.items():
+        clean_key = _validate_provenance_map_key(
+            key, f"source_sha256.{key!r}"
+        )
+        norm_sources[clean_key] = _resolve_sha256_input(
+            val, f"source_sha256.{clean_key}"
+        )
+
+    norm_outputs: dict[str, str] = {}
+    if not isinstance(outputs, Mapping):
+        _fail(REASON_INVALID_FORMAT, "outputs", "expected mapping")
+    for key, val in outputs.items():
+        clean_key = _validate_provenance_map_key(key, f"outputs.{key!r}")
+        norm_outputs[clean_key] = _require_hex64(val, f"outputs.{clean_key}")
+
+    group_provenance = {
+        "formal_group_count": len(formal_groups),
+        "formal_group_ids": [g["group_id"] for g in formal_groups],
+        "formal_file_count": sum(g["file_count"] for g in formal_groups),
+        "formal_missing_by_run": formal_missing_by_run,
+        "formal_groups": formal_groups,
+        "supplemental_group_count": len(supplemental_groups),
+        "supplemental_group_ids": [g["group_id"] for g in supplemental_groups],
+        "supplemental_file_count": sum(
+            g["file_count"] for g in supplemental_groups
+        ),
+        "late_supplemental_group_count": sum(
+            1
+            for g in supplemental_groups
+            if g["delivered_late"] or g["linked_late"]
+        ),
+        "supplemental_groups": supplemental_groups,
+    }
+    reproduction_diff = {
+        "total_runs": len(repro_by_run),
+        "incomplete_runs": sum(
+            1 for item in repro_by_run.values() if item["incomplete"]
+        ),
+        "runs_with_missing_items": sum(
+            1 for item in repro_by_run.values() if item["missing_items"]
+        ),
+        "runs_with_substitutions": sum(
+            1 for item in repro_by_run.values() if item["substitutions"]
+        ),
+        "by_run": repro_by_run,
+    }
+    verdict_axes_summary = {
+        "total_runs": len(axes_by_run),
+        "axes": axes_counts,
+        "by_run": axes_by_run,
+    }
+    freeze = validate_candidate_freeze_digest(
+        candidate_freeze_digest, expected_lock=expected_lock
+    )
+    fence = (
+        build_release_fence()
+        if release_fence is None
+        else validate_release_fence(release_fence)
+    )
+    default_denominators = {
+        "total_runs": len(validated_views),
+        "complete_runs": sum(1 for v in validated_views if v["complete"]),
+        "service_success_runs": sum(
+            1
+            for v in validated_views
+            if v["web_owner_readable"] and v["axes"]["service"] == "success"
+        ),
+        "historical_service_success_runs": sum(
+            1 for v in validated_views if v["historical_service"] == "success"
+        ),
+        "goal_met_runs": sum(
+            1 for v in validated_views if v["current_goal_met"]
+        ),
+        "reusable_runs": sum(1 for v in validated_views if v["reusable"]),
+        "late_supplemented_runs": sum(
+            1
+            for v in validated_views
+            if v["axes"]["delivery"] == "late_supplemented"
+        ),
+        "legacy_record_runs": sum(
+            1 for v in validated_views if v["legacy_record"]
+        ),
+        "bot_ready_without_web_readable_runs": sum(
+            1
+            for v in validated_views
+            if v["bot_ready"] and not v["web_owner_readable"]
+        ),
+    }
+
+    payload: dict[str, Any] = {
+        "schema_version": schema_version,
+        "rule_version": rule_version,
+        "mode": mode,
+        "source_sha256": norm_sources,
+        "outputs": norm_outputs,
+        "denominators": (
+            default_denominators
+            if denominators is None
+            else dict(denominators)
+        ),
+        "contract_name": CONTRACT_NAME,
+        "contract_generation": SCHEMA_VERSION,
+        "contract_version": CONTRACT_VERSION,
+        "group_provenance": group_provenance,
+        "reproduction_diff": reproduction_diff,
+        "verdict_axes_summary": verdict_axes_summary,
+        "candidate_freeze_digest": freeze,
+        "release_fence": fence,
+    }
+    if exclusions is not None:
+        payload["exclusions"] = dict(exclusions)
+    return validate_delivery_provenance_sidecar(
+        payload, forbidden=forbidden, expected_lock=expected_lock
+    )
+
+
+def validate_delivery_provenance_sidecar(
+    payload: Any,
+    *,
+    path: str = "provenance_sidecar",
+    forbidden: frozenset[str] = _FORBIDDEN_PRIVATE_FIELDS,
+    expected_lock: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Fail-closed validation of a genome_delivery provenance sidecar."""
+    if not isinstance(payload, Mapping):
+        _fail(REASON_INVALID_FORMAT, path, "expected JSON object")
+    _reject_forbidden_fields(payload, path, forbidden)
+    try:
+        json.dumps(payload, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise GenomeDeliveryContractError(
+            REASON_INVALID_FORMAT, path, f"not finite JSON: {exc}"
+        ) from exc
+
+    keys = set(payload)
+    missing = _SIDECAR_REQUIRED_KEYS - keys
+    if missing:
+        _fail(
+            REASON_INVALID_FORMAT,
+            path,
+            f"missing sidecar keys: {sorted(missing)}",
+        )
+    unexpected = keys - (_SIDECAR_REQUIRED_KEYS | _SIDECAR_OPTIONAL_KEYS)
+    if unexpected:
+        _fail(
+            REASON_INVALID_FORMAT,
+            path,
+            f"unexpected sidecar keys: {sorted(unexpected)}",
+        )
+
+    schema_version = payload["schema_version"]
+    if (
+        isinstance(schema_version, bool)
+        or not isinstance(schema_version, int)
+        or schema_version != PROVENANCE_SCHEMA_VERSION
+    ):
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.schema_version",
+            "unsupported provenance schema_version",
+        )
+    rule_version = _require_non_empty_str(payload, "rule_version", path)
+    mode = _require_non_empty_str(payload, "mode", path)
+    if payload["contract_name"] != CONTRACT_NAME:
+        _fail(REASON_INVALID_FORMAT, f"{path}.contract_name", "wrong name")
+    if (
+        isinstance(payload["contract_generation"], bool)
+        or payload["contract_generation"] != SCHEMA_VERSION
+    ):
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.contract_generation",
+            "wrong generation",
+        )
+    if payload["contract_version"] != CONTRACT_VERSION:
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.contract_version",
+            "wrong contract_version",
+        )
+
+    clean_sources: dict[str, str] = {}
+    sources_raw = payload["source_sha256"]
+    if not isinstance(sources_raw, Mapping):
+        _fail(
+            REASON_INVALID_FORMAT, f"{path}.source_sha256", "expected mapping"
+        )
+    for key, val in sources_raw.items():
+        clean_key = _validate_provenance_map_key(
+            key, f"{path}.source_sha256.{key!r}"
+        )
+        clean_sources[clean_key] = _require_hex64(
+            val, f"{path}.source_sha256.{clean_key}"
+        )
+
+    clean_outputs: dict[str, str] = {}
+    outputs_raw = payload["outputs"]
+    if not isinstance(outputs_raw, Mapping):
+        _fail(REASON_INVALID_FORMAT, f"{path}.outputs", "expected mapping")
+    for key, val in outputs_raw.items():
+        clean_key = _validate_provenance_map_key(
+            key, f"{path}.outputs.{key!r}"
+        )
+        clean_outputs[clean_key] = _require_hex64(
+            val, f"{path}.outputs.{clean_key}"
+        )
+
+    group_provenance = validate_group_provenance(
+        payload["group_provenance"], path=f"{path}.group_provenance"
+    )
+    reproduction_diff = validate_reproduction_diff_summary(
+        payload["reproduction_diff"], path=f"{path}.reproduction_diff"
+    )
+    verdict_axes_summary = validate_verdict_axes_summary(
+        payload["verdict_axes_summary"], path=f"{path}.verdict_axes_summary"
+    )
+    candidate_freeze_digest = validate_candidate_freeze_digest(
+        payload["candidate_freeze_digest"],
+        path=f"{path}.candidate_freeze_digest",
+        expected_lock=expected_lock,
+    )
+    release_fence = validate_release_fence(
+        payload["release_fence"], path=f"{path}.release_fence"
+    )
+
+    axes_runs = set(verdict_axes_summary["by_run"])
+    repro_runs = set(reproduction_diff["by_run"])
+    missing_runs = set(group_provenance["formal_missing_by_run"])
+    if axes_runs != repro_runs or axes_runs != missing_runs:
+        _fail(
+            REASON_CONFLATION,
+            f"{path}.run_ids",
+            "run_id sets disagree across group_provenance, "
+            "reproduction_diff, and verdict_axes_summary",
+        )
+    runs_with_supplements: set[str] = set()
+    for idx, entry in enumerate(group_provenance["formal_groups"]):
+        if entry["run_id"] not in axes_runs:
+            _fail(
+                REASON_CONFLATION,
+                f"{path}.group_provenance.formal_groups[{idx}].run_id",
+                "formal group references unknown run_id",
+            )
+    for idx, entry in enumerate(group_provenance["supplemental_groups"]):
+        if entry["run_id"] not in axes_runs:
+            _fail(
+                REASON_CONFLATION,
+                f"{path}.group_provenance.supplemental_groups[{idx}].run_id",
+                "supplemental group references unknown run_id",
+            )
+        runs_with_supplements.add(entry["run_id"])
+    for run_id, run_summary in verdict_axes_summary["by_run"].items():
+        if (
+            run_id in runs_with_supplements
+            and group_provenance["formal_missing_by_run"][run_id]
+            and run_summary["complete"]
+        ):
+            _fail(
+                REASON_CONFLATION,
+                f"{path}.verdict_axes_summary.by_run.{run_id}.complete",
+                "supplemental group cannot satisfy formal_missing",
+            )
+
+    result: dict[str, Any] = {
+        "schema_version": schema_version,
+        "rule_version": rule_version,
+        "mode": mode,
+        "source_sha256": clean_sources,
+        "outputs": clean_outputs,
+        "contract_name": CONTRACT_NAME,
+        "contract_generation": SCHEMA_VERSION,
+        "contract_version": CONTRACT_VERSION,
+        "group_provenance": group_provenance,
+        "reproduction_diff": reproduction_diff,
+        "verdict_axes_summary": verdict_axes_summary,
+        "candidate_freeze_digest": candidate_freeze_digest,
+        "release_fence": release_fence,
+    }
+    for opt_key in ("denominators", "exclusions"):
+        if opt_key in payload:
+            opt_val = payload[opt_key]
+            if not isinstance(opt_val, Mapping):
+                _fail(
+                    REASON_INVALID_FORMAT,
+                    f"{path}.{opt_key}",
+                    "expected mapping",
+                )
+            result[opt_key] = dict(opt_val)
+    return result
+
+
+def write_delivery_provenance_sidecar(
+    path: Path,
+    views: list[Mapping[str, Any]],
+    *,
+    source_sha256: Mapping[str, Path | str],
+    outputs: Mapping[str, str],
+    candidate_freeze_digest: Mapping[str, Any],
+    release_fence: Mapping[str, Any] | None = None,
+    schema_version: int = PROVENANCE_SCHEMA_VERSION,
+    rule_version: str = PROVENANCE_RULE_VERSION,
+    mode: str = PROVENANCE_MODE_DEFAULT,
+    denominators: Mapping[str, Any] | None = None,
+    exclusions: Mapping[str, Any] | None = None,
+    forbidden: frozenset[str] = _FORBIDDEN_PRIVATE_FIELDS,
+    expected_lock: Mapping[str, Any] | None = None,
+) -> Path:
+    """Validate and atomically write a provenance sidecar via audit_common."""
+    sidecar = build_delivery_provenance_sidecar(
+        views,
+        source_sha256=source_sha256,
+        outputs=outputs,
+        candidate_freeze_digest=candidate_freeze_digest,
+        release_fence=release_fence,
+        schema_version=schema_version,
+        rule_version=rule_version,
+        mode=mode,
+        denominators=denominators,
+        exclusions=exclusions,
+        forbidden=forbidden,
+        expected_lock=expected_lock,
+    )
+    extra = {
+        "contract_name": sidecar["contract_name"],
+        "contract_generation": sidecar["contract_generation"],
+        "contract_version": sidecar["contract_version"],
+        "group_provenance": sidecar["group_provenance"],
+        "reproduction_diff": sidecar["reproduction_diff"],
+        "verdict_axes_summary": sidecar["verdict_axes_summary"],
+        "candidate_freeze_digest": sidecar["candidate_freeze_digest"],
+        "release_fence": sidecar["release_fence"],
+    }
+    try:
+        return audit_common.write_provenance(
+            path,
+            schema_version=sidecar["schema_version"],
+            rule_version=sidecar["rule_version"],
+            mode=sidecar["mode"],
+            source_sha256=sidecar["source_sha256"],
+            outputs=sidecar["outputs"],
+            denominators=sidecar.get("denominators"),
+            exclusions=sidecar.get("exclusions"),
+            extra=extra,
+        )
+    except ValueError as exc:
+        raise GenomeDeliveryContractError(
+            REASON_INVALID_FORMAT, "provenance_sidecar.path", str(exc)
+        ) from exc
+
+
+def load_and_validate_delivery_provenance_sidecar(
+    path: Path,
+    *,
+    forbidden: frozenset[str] = _FORBIDDEN_PRIVATE_FIELDS,
+    expected_lock: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Read and strictly validate a written genome_delivery sidecar file."""
+    try:
+        audit_common.reject_symlink_components(path)
+        st = path.lstat()
+    except (OSError, ValueError) as exc:
+        raise GenomeDeliveryContractError(
+            REASON_INVALID_FORMAT, "provenance_sidecar.path", str(exc)
+        ) from exc
+    if not stat.S_ISREG(st.st_mode):
+        _fail(
+            REASON_INVALID_FORMAT,
+            "provenance_sidecar.path",
+            "sidecar path is not a regular file",
+        )
+    try:
+        parsed = audit_common.load_strict_json_bytes(path.read_bytes())
+    except audit_common.StrictJsonError as exc:
+        raise GenomeDeliveryContractError(
+            REASON_INVALID_FORMAT, "provenance_sidecar", str(exc)
+        ) from exc
+    return validate_delivery_provenance_sidecar(
+        parsed,
+        path="provenance_sidecar",
+        forbidden=forbidden,
+        expected_lock=expected_lock,
+    )

@@ -8,10 +8,13 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 from typing import Any
 
 import pytest
 
+from scripts import audit_common
 from scripts import genome_delivery_contract as gd
 from scripts import vendor_contract as vc
 
@@ -228,6 +231,8 @@ def test_genome_delivery_modules_have_zero_bot_runtime_imports() -> None:
     forbidden_roots = {"mcp_server_phytomni", "mcp_client_phytomni"}
     for rel in (
         "scripts/genome_delivery_contract.py",
+        "scripts/audit_common.py",
+        "scripts/vendor_contract.py",
         "tests/test_genome_delivery_contract.py",
     ):
         tree = ast.parse((REPO_ROOT / rel).read_text(encoding="utf-8"))
@@ -237,3 +242,625 @@ def test_genome_delivery_modules_have_zero_bot_runtime_imports() -> None:
                     assert alias.name.split(".")[0] not in forbidden_roots, rel
             elif isinstance(node, ast.ImportFrom) and node.module:
                 assert node.module.split(".")[0] not in forbidden_roots, rel
+
+
+def test_genome_delivery_contract_imports_cleanly_under_python_dash_s() -> (
+    None
+):
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-S",
+            "-c",
+            (
+                "import scripts.genome_delivery_contract as m; "
+                "assert m.CONTRACT_NAME == 'genome-delivery'"
+            ),
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def _sample_v2_views() -> list[dict[str, Any]]:
+    return [
+        _read_json("fixtures/partial_formal_with_late_supplement.json"),
+        _read_json("fixtures/post_delivery_key_evidence_correction.json"),
+        _read_json("fixtures/bot_ready_not_web_success.json"),
+        _read_json("fixtures/legacy_pre_isolation_readonly.json"),
+        _read_json("fixtures/delegated_file_only.json"),
+        _read_json("fixtures/outsider_denied.json"),
+    ]
+
+
+def _sample_freeze_digest() -> dict[str, str]:
+    return {
+        "bot_commit_sha": EXPECTED_BOT_SHA,
+        "wheel_sha256": "1" * 64,
+        "execution_runtime_archive_sha256": "2" * 64,
+        "execution_runtime_manifest_sha256": "3" * 64,
+        "delivery_pack_manifest_sha256": EXPECTED_MANIFEST_SHA256,
+    }
+
+
+def test_provenance_sidecar_write_readback_and_lock_roundtrip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lock = gd.verify_vendored_pack(PACK, LOCK_PATH)
+    views = _sample_v2_views()
+
+    wheel_file = tmp_path / "private_build" / "phytomni_bot-0.1.5.whl"
+    wheel_file.parent.mkdir(parents=True)
+    wheel_file.write_bytes(b"synthetic-wheel-payload")
+    runtime_arc = tmp_path / "private_build" / "execution_runtime.tar.gz"
+    runtime_arc.write_bytes(b"synthetic-runtime-archive")
+    runtime_man = tmp_path / "private_build" / "execution_runtime.manifest"
+    runtime_man.write_bytes(b"synthetic-runtime-manifest")
+    private_src = tmp_path / "1-3_0001_private_export.json"
+    private_src.write_bytes(b'{"synthetic": true}\n')
+
+    freeze = gd.build_candidate_freeze_digest(
+        bot_commit_sha=lock["commit"],
+        wheel_sha256=wheel_file,
+        execution_runtime_archive_sha256=runtime_arc,
+        execution_runtime_manifest_sha256=runtime_man,
+        delivery_pack_manifest_sha256=PACK / vc.MANIFEST_NAME,
+    )
+    assert freeze["delivery_pack_manifest_sha256"] == EXPECTED_MANIFEST_SHA256
+    assert freeze["wheel_sha256"] == hashlib.sha256(
+        b"synthetic-wheel-payload"
+    ).hexdigest()
+
+    write_calls: list[Path] = []
+    real_write = audit_common.write_provenance
+
+    def _spy_write(path: Path, **kwargs: Any) -> Path:
+        write_calls.append(path)
+        return real_write(path, **kwargs)
+
+    monkeypatch.setattr(audit_common, "write_provenance", _spy_write)
+
+    out_hex = hashlib.sha256(b"summary-table").hexdigest()
+    sidecar_path = tmp_path / "genome-delivery-provenance.json"
+    returned = gd.write_delivery_provenance_sidecar(
+        sidecar_path,
+        views,
+        source_sha256={
+            "exported_views": private_src,
+            "delivery_pack_manifest": PACK / vc.MANIFEST_NAME,
+        },
+        outputs={"genome_delivery_summary.tsv": out_hex},
+        candidate_freeze_digest=freeze,
+        exclusions={"legacy_readonly_views": 1},
+        expected_lock=lock,
+    )
+    assert returned == sidecar_path
+    assert write_calls == [sidecar_path]
+
+    raw_text = sidecar_path.read_text(encoding="utf-8")
+    assert raw_text.endswith("\n")
+    for leaked_hint in (
+        "1-3_0001",
+        "private_export.json",
+        "private_build",
+        "phytomni_bot-0.1.5.whl",
+        str(tmp_path),
+    ):
+        assert leaked_hint not in raw_text
+
+    loaded = gd.load_and_validate_delivery_provenance_sidecar(
+        sidecar_path, expected_lock=lock
+    )
+    assert loaded["schema_version"] == gd.PROVENANCE_SCHEMA_VERSION
+    assert loaded["rule_version"] == gd.PROVENANCE_RULE_VERSION
+    assert loaded["mode"] == gd.PROVENANCE_MODE_DEFAULT
+    assert loaded["contract_name"] == gd.CONTRACT_NAME
+    assert loaded["contract_generation"] == gd.SCHEMA_VERSION
+    assert loaded["contract_version"] == gd.CONTRACT_VERSION
+    assert loaded["exclusions"] == {"legacy_readonly_views": 1}
+
+    gp = loaded["group_provenance"]
+    assert gp["formal_group_count"] == 5
+    assert gp["supplemental_group_count"] == 1
+    assert gp["late_supplemental_group_count"] == 1
+    assert gp["formal_group_ids"] == ["g-f", "g-f", "g-f", "g-f", "g-f"]
+    assert gp["supplemental_group_ids"] == ["g-s"]
+    assert gp["formal_file_count"] == 8
+    assert gp["supplemental_file_count"] == 1
+    assert gp["formal_missing_by_run"]["run-case-partial-late"] == ["report"]
+    assert gp["supplemental_groups"][0]["delivered_late"] is True
+    assert gp["supplemental_groups"][0]["linked_late"] is True
+
+    axes_summary = loaded["verdict_axes_summary"]
+    assert axes_summary["total_runs"] == 6
+    assert set(axes_summary["axes"]) == {
+        "execution",
+        "delivery",
+        "service",
+        "goal",
+        "reproduction",
+        "reuse",
+    }
+    for counts in axes_summary["axes"].values():
+        assert sum(counts.values()) == 6
+
+    corr = axes_summary["by_run"]["run-case-correction"]
+    assert corr["historical_service"] == "success"
+    assert corr["axes"]["service"] == "success"
+    assert corr["current_goal_met"] is False
+    assert corr["axes"]["goal"] == "unmet"
+    assert corr["reusable"] is False
+    assert corr["axes"]["reuse"] == "invalidated"
+
+    bot_only = axes_summary["by_run"]["run-case-bot-ready"]
+    assert bot_only["bot_ready"] is True
+    assert bot_only["web_owner_readable"] is False
+    assert bot_only["service"] != "success"
+    assert bot_only["complete"] is False
+
+    legacy_entry = axes_summary["by_run"]["run-case-legacy"]
+    assert legacy_entry["legacy_record"] is True
+    assert legacy_entry["reusable"] is False
+    assert legacy_entry["axes"]["reuse"] == "historical_only"
+
+    assert loaded["reproduction_diff"]["total_runs"] == 6
+    assert loaded["reproduction_diff"]["incomplete_runs"] == 0
+    assert loaded["candidate_freeze_digest"] == freeze
+    assert loaded["release_fence"] == {
+        "a20_status": "unverified",
+        "platform_enforcement": "unverified",
+        "release_owner_signoff": "pending_signoff",
+        "release_allowed": False,
+    }
+    assert loaded["denominators"]["bot_ready_without_web_readable_runs"] == 1
+    assert loaded["denominators"]["historical_service_success_runs"] == 2
+    assert loaded["denominators"]["goal_met_runs"] == 1
+    assert loaded["denominators"]["reusable_runs"] == 0
+    assert loaded["denominators"]["late_supplemented_runs"] == 1
+    assert loaded["denominators"]["legacy_record_runs"] == 1
+
+    # Dual-cutoff replay post-cutoff batch with shared group_id validates.
+    replay = _read_json("fixtures/dual_cutoff_replay.json")
+    replay_sidecar = tmp_path / "dual-cutoff-provenance.json"
+    gd.write_delivery_provenance_sidecar(
+        replay_sidecar,
+        replay["post_cutoff"],
+        source_sha256={"replay": out_hex},
+        outputs={"replay.tsv": out_hex},
+        candidate_freeze_digest=freeze,
+        expected_lock=lock,
+    )
+    replay_loaded = gd.load_and_validate_delivery_provenance_sidecar(
+        replay_sidecar, expected_lock=lock
+    )
+    assert replay_loaded["group_provenance"]["formal_group_count"] == 2
+    assert replay_loaded["group_provenance"]["supplemental_group_count"] == 1
+
+    # Unconfirmed legacy_readonly view cannot enter a v2 provenance sidecar.
+    legacy_view = _read_json("fixtures/unconfirmed_consumer_downgraded.json")
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_legacy:
+        gd.build_delivery_provenance_sidecar(
+            [legacy_view],
+            source_sha256={"src": out_hex},
+            outputs={"out": out_hex},
+            candidate_freeze_digest=freeze,
+        )
+    assert exc_legacy.value.reason_code == gd.REASON_INVALID_FORMAT
+
+
+def test_provenance_sidecar_rejects_conflation_and_axes_tampering() -> None:
+    out_hex = "a" * 64
+    base = gd.build_delivery_provenance_sidecar(
+        _sample_v2_views(),
+        source_sha256={"src": out_hex},
+        outputs={"out": out_hex},
+        candidate_freeze_digest=_sample_freeze_digest(),
+    )
+
+    # 1. Supplemental group misfiled into formal_groups.
+    bad = copy.deepcopy(base)
+    bad["group_provenance"]["formal_groups"][0]["category"] = "supplemental"
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc:
+        gd.validate_delivery_provenance_sidecar(bad)
+    assert exc.value.reason_code == gd.REASON_CONFLATION
+
+    # 2. Formal group misfiled into supplemental_groups.
+    bad = copy.deepcopy(base)
+    bad["group_provenance"]["supplemental_groups"][0]["category"] = "formal"
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc:
+        gd.validate_delivery_provenance_sidecar(bad)
+    assert exc.value.reason_code == gd.REASON_CONFLATION
+
+    # 3. Supplemental file inside formal group's file_digests.
+    bad = copy.deepcopy(base)
+    bad["group_provenance"]["formal_groups"][0]["file_digests"][0][
+        "category"
+    ] = "supplemental"
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc:
+        gd.validate_delivery_provenance_sidecar(bad)
+    assert exc.value.reason_code == gd.REASON_CONFLATION
+
+    # 4. Formal group marked linked_late=True.
+    bad = copy.deepcopy(base)
+    bad["group_provenance"]["formal_groups"][0]["linked_late"] = True
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc:
+        gd.validate_delivery_provenance_sidecar(bad)
+    assert exc.value.reason_code == gd.REASON_CONFLATION
+
+    # 5. Same (run_id, group_id) appearing in both formal and supplemental.
+    bad = copy.deepcopy(base)
+    bad["group_provenance"]["supplemental_groups"][0]["group_id"] = "g-f"
+    bad["group_provenance"]["supplemental_group_ids"] = ["g-f"]
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc:
+        gd.validate_delivery_provenance_sidecar(bad)
+    assert exc.value.reason_code == gd.REASON_CONFLATION
+
+    # 6. Same (run_id, file_id) appearing in both formal and supplemental.
+    bad = copy.deepcopy(base)
+    bad["group_provenance"]["supplemental_groups"][0]["file_digests"][0][
+        "file_id"
+    ] = "f-tbl"
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc:
+        gd.validate_delivery_provenance_sidecar(bad)
+    assert exc.value.reason_code == gd.REASON_CONFLATION
+
+    # 7. Tampered late_supplemental_group_count.
+    bad = copy.deepcopy(base)
+    bad["group_provenance"]["late_supplemental_group_count"] = 0
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc:
+        gd.validate_delivery_provenance_sidecar(bad)
+    assert exc.value.reason_code == gd.REASON_CONFLATION
+
+    # 8. Supplemental group satisfying formal_missing with complete=True.
+    bad = copy.deepcopy(base)
+    bad["verdict_axes_summary"]["by_run"]["run-case-partial-late"][
+        "complete"
+    ] = True
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc:
+        gd.validate_delivery_provenance_sidecar(bad)
+    assert exc.value.reason_code == gd.REASON_CONFLATION
+
+    # 9. Collapsed 6 axes (missing one axis).
+    bad = copy.deepcopy(base)
+    del bad["verdict_axes_summary"]["axes"]["reuse"]
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc:
+        gd.validate_delivery_provenance_sidecar(bad)
+    assert exc.value.reason_code == gd.REASON_INVALID_FORMAT
+
+    # 10. Tampered axis histogram counts disagreeing with by_run.
+    bad = copy.deepcopy(base)
+    bad["verdict_axes_summary"]["axes"]["service"] = {"success": 6}
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc:
+        gd.validate_delivery_provenance_sidecar(bad)
+    assert exc.value.reason_code == gd.REASON_CONFLATION
+
+    # 11. bot_ready without web_owner_readable promoted to service=success.
+    bad = copy.deepcopy(base)
+    bad["verdict_axes_summary"]["by_run"]["run-case-bot-ready"][
+        "service"
+    ] = "success"
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc:
+        gd.validate_delivery_provenance_sidecar(bad)
+    assert exc.value.reason_code == gd.REASON_CONFLATION
+
+    # 12. legacy_record flipped to reusable=True.
+    bad = copy.deepcopy(base)
+    bad["verdict_axes_summary"]["by_run"]["run-case-legacy"][
+        "reusable"
+    ] = True
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc:
+        gd.validate_delivery_provenance_sidecar(bad)
+    assert exc.value.reason_code == gd.REASON_CONFLATION
+
+    # 13. reproduction_diff with missing_items marked incomplete=False.
+    bad = copy.deepcopy(base)
+    bad["reproduction_diff"]["by_run"]["run-case-partial-late"][
+        "missing_items"
+    ] = ["env"]
+    bad["reproduction_diff"]["runs_with_missing_items"] = 1
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc:
+        gd.validate_delivery_provenance_sidecar(bad)
+    assert exc.value.reason_code == gd.REASON_CONFLATION
+
+    # 14. Duplicate run_id in views fails closed.
+    dup = _read_json("fixtures/partial_formal_with_late_supplement.json")
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc:
+        gd.build_delivery_provenance_sidecar(
+            [dup, copy.deepcopy(dup)],
+            source_sha256={"src": out_hex},
+            outputs={"out": out_hex},
+            candidate_freeze_digest=_sample_freeze_digest(),
+        )
+    assert exc.value.reason_code == gd.REASON_CONFLATION
+
+
+@pytest.mark.parametrize(
+    "bad_commit",
+    [
+        "A" * 40,
+        "a" * 39,
+        "a" * 41,
+        "a" * 64,
+        "g" * 40,
+        ("a" * 40) + "\n",
+        "",
+        None,
+        123,
+    ],
+)
+def test_candidate_freeze_digest_rejects_malformed_commit_sha(
+    bad_commit: Any,
+) -> None:
+    digest = _sample_freeze_digest()
+    digest["bot_commit_sha"] = bad_commit
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc:
+        gd.validate_candidate_freeze_digest(digest)
+    assert exc.value.reason_code == gd.REASON_INVALID_DIGEST
+    assert exc.value.field_path == "candidate_freeze_digest.bot_commit_sha"
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "wheel_sha256",
+        "execution_runtime_archive_sha256",
+        "execution_runtime_manifest_sha256",
+        "delivery_pack_manifest_sha256",
+    ],
+)
+@pytest.mark.parametrize(
+    "bad_sha",
+    [
+        "A" * 64,
+        "a" * 40,
+        "a" * 63,
+        "a" * 65,
+        "z" * 64,
+        ("a" * 64) + "\n",
+        "/tmp/wheel.whl",
+        None,
+        True,
+    ],
+)
+def test_candidate_freeze_digest_rejects_malformed_sha256(
+    field: str, bad_sha: Any
+) -> None:
+    digest = _sample_freeze_digest()
+    digest[field] = bad_sha
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc:
+        gd.validate_candidate_freeze_digest(digest)
+    assert exc.value.reason_code == gd.REASON_INVALID_DIGEST
+    assert exc.value.field_path == f"candidate_freeze_digest.{field}"
+
+
+def test_candidate_freeze_digest_lock_mismatch_and_symlink_rejection(
+    tmp_path: Path,
+) -> None:
+    lock = gd.verify_vendored_pack(PACK, LOCK_PATH)
+
+    wrong_commit = _sample_freeze_digest()
+    wrong_commit["bot_commit_sha"] = "0" * 40
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_commit:
+        gd.validate_candidate_freeze_digest(wrong_commit, expected_lock=lock)
+    assert exc_commit.value.reason_code == gd.REASON_INVALID_DIGEST
+
+    wrong_manifest = _sample_freeze_digest()
+    wrong_manifest["delivery_pack_manifest_sha256"] = "0" * 64
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_man:
+        gd.validate_candidate_freeze_digest(wrong_manifest, expected_lock=lock)
+    assert exc_man.value.reason_code == gd.REASON_INVALID_DIGEST
+
+    real_whl = tmp_path / "bot.whl"
+    real_whl.write_bytes(b"whl")
+    link_whl = tmp_path / "bot_link.whl"
+    link_whl.symlink_to(real_whl)
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_link:
+        gd.build_candidate_freeze_digest(
+            bot_commit_sha=EXPECTED_BOT_SHA,
+            wheel_sha256=link_whl,
+            execution_runtime_archive_sha256="2" * 64,
+            execution_runtime_manifest_sha256="3" * 64,
+            delivery_pack_manifest_sha256=EXPECTED_MANIFEST_SHA256,
+        )
+    assert exc_link.value.reason_code == gd.REASON_INVALID_FORMAT
+
+    # Malformed file content_digest inside group_provenance also fails closed.
+    out_hex = "a" * 64
+    sidecar = gd.build_delivery_provenance_sidecar(
+        _sample_v2_views(),
+        source_sha256={"src": out_hex},
+        outputs={"out": out_hex},
+        candidate_freeze_digest=_sample_freeze_digest(),
+    )
+    sidecar["group_provenance"]["formal_groups"][0]["file_digests"][0][
+        "content_digest"
+    ] = "NOT-A-SHA256"
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_file_sha:
+        gd.validate_delivery_provenance_sidecar(sidecar)
+    assert exc_file_sha.value.reason_code == gd.REASON_INVALID_DIGEST
+
+
+@pytest.mark.parametrize(
+    ("a20_status", "platform_enforcement", "release_owner_signoff"),
+    [
+        ("unverified", "verified", "signed"),
+        ("failed", "verified", "signed"),
+        ("verified", "unverified", "signed"),
+        ("verified", "failed", "signed"),
+        ("verified", "verified", "pending_signoff"),
+        ("verified", "verified", "rejected"),
+        ("unverified", "unverified", "pending_signoff"),
+    ],
+)
+def test_release_fence_rejects_release_allowed_when_gates_unsatisfied(
+    tmp_path: Path,
+    a20_status: str,
+    platform_enforcement: str,
+    release_owner_signoff: str,
+) -> None:
+    fence = {
+        "a20_status": a20_status,
+        "platform_enforcement": platform_enforcement,
+        "release_owner_signoff": release_owner_signoff,
+        "release_allowed": True,
+    }
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc:
+        gd.validate_release_fence(fence)
+    assert exc.value.reason_code == gd.REASON_RELEASE_FENCE
+    assert exc.value.field_path == "release_fence.release_allowed"
+
+    # Writing a sidecar with a violated fence fails closed before disk I/O.
+    out_path = tmp_path / "blocked-sidecar.json"
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_write:
+        gd.write_delivery_provenance_sidecar(
+            out_path,
+            _sample_v2_views(),
+            source_sha256={"src": "a" * 64},
+            outputs={"out": "b" * 64},
+            candidate_freeze_digest=_sample_freeze_digest(),
+            release_fence=fence,
+        )
+    assert exc_write.value.reason_code == gd.REASON_RELEASE_FENCE
+    assert not out_path.exists()
+
+
+def test_release_fence_accepts_conservative_and_fully_verified_states() -> (
+    None
+):
+    default_fence = gd.build_release_fence()
+    assert default_fence == {
+        "a20_status": "unverified",
+        "platform_enforcement": "unverified",
+        "release_owner_signoff": "pending_signoff",
+        "release_allowed": False,
+    }
+    released = gd.build_release_fence(
+        a20_status="verified",
+        platform_enforcement="verified",
+        release_owner_signoff="signed",
+        release_allowed=True,
+    )
+    assert released["release_allowed"] is True
+
+    conservative_hold = gd.build_release_fence(
+        a20_status="verified",
+        platform_enforcement="verified",
+        release_owner_signoff="signed",
+        release_allowed=False,
+    )
+    assert conservative_hold["release_allowed"] is False
+
+    for bad_fence in (
+        {**default_fence, "a20_status": "approved"},
+        {**default_fence, "platform_enforcement": ""},
+        {**default_fence, "release_owner_signoff": "verified"},
+        {**default_fence, "release_allowed": 1},
+    ):
+        with pytest.raises(gd.GenomeDeliveryContractError) as exc:
+            gd.validate_release_fence(bad_fence)
+        assert exc.value.reason_code == gd.REASON_INVALID_FORMAT
+
+
+def test_provenance_sidecar_rejects_all_25_forbidden_fields_and_bad_io(
+    tmp_path: Path,
+) -> None:
+    delivery = _read_json("delivery.json")
+    forbidden_keys = delivery["forbidden_public_schema_fields"]
+    assert len(forbidden_keys) == 25
+
+    out_hex = "a" * 64
+    base = gd.build_delivery_provenance_sidecar(
+        _sample_v2_views(),
+        source_sha256={"src": out_hex},
+        outputs={"out": out_hex},
+        candidate_freeze_digest=_sample_freeze_digest(),
+    )
+
+    for idx, key in enumerate(forbidden_keys):
+        leaked = copy.deepcopy(base)
+        slot = idx % 6
+        if slot == 0:
+            leaked[key] = "redacted"
+        elif slot == 1:
+            leaked["denominators"][key] = "redacted"
+        elif slot == 2:
+            leaked["group_provenance"]["supplemental_groups"][0][
+                "file_digests"
+            ][0][key] = "redacted"
+        elif slot == 3:
+            leaked["reproduction_diff"]["by_run"]["run-case-partial-late"][
+                "substitutions"
+            ].append({key: "redacted"})
+        elif slot == 4:
+            leaked["candidate_freeze_digest"][key] = "redacted"
+        else:
+            leaked["release_fence"][key] = "redacted"
+        with pytest.raises(gd.GenomeDeliveryContractError) as exc_priv:
+            gd.validate_delivery_provenance_sidecar(leaked)
+        assert exc_priv.value.reason_code == gd.REASON_PRIVATE_FIELD
+
+    # Forbidden key in source_sha256 fails closed during build as well.
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_src:
+        gd.build_delivery_provenance_sidecar(
+            _sample_v2_views(),
+            source_sha256={"owner_secret": out_hex},
+            outputs={"out": out_hex},
+            candidate_freeze_digest=_sample_freeze_digest(),
+        )
+    assert exc_src.value.reason_code == gd.REASON_PRIVATE_FIELD
+
+    # Symlink write/readback, BOM, duplicate keys, and NaN fail closed.
+    real_sidecar = tmp_path / "real-sidecar.json"
+    gd.write_delivery_provenance_sidecar(
+        real_sidecar,
+        _sample_v2_views(),
+        source_sha256={"src": out_hex},
+        outputs={"out": out_hex},
+        candidate_freeze_digest=_sample_freeze_digest(),
+    )
+    baseline_bytes = real_sidecar.read_bytes()
+    link_sidecar = tmp_path / "link-sidecar.json"
+    link_sidecar.symlink_to(real_sidecar)
+
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_wlink:
+        gd.write_delivery_provenance_sidecar(
+            link_sidecar,
+            _sample_v2_views(),
+            source_sha256={"src": out_hex},
+            outputs={"out": out_hex},
+            candidate_freeze_digest=_sample_freeze_digest(),
+        )
+    assert exc_wlink.value.reason_code == gd.REASON_INVALID_FORMAT
+    assert real_sidecar.read_bytes() == baseline_bytes
+
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_rlink:
+        gd.load_and_validate_delivery_provenance_sidecar(link_sidecar)
+    assert exc_rlink.value.reason_code == gd.REASON_INVALID_FORMAT
+
+    bom_file = tmp_path / "bom-sidecar.json"
+    bom_file.write_bytes(b"\xef\xbb\xbf" + baseline_bytes)
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_bom:
+        gd.load_and_validate_delivery_provenance_sidecar(bom_file)
+    assert exc_bom.value.reason_code == gd.REASON_INVALID_FORMAT
+
+    dup_file = tmp_path / "dup-sidecar.json"
+    dup_file.write_bytes(b'{"mode": "a", "mode": "b"}\n')
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_dup:
+        gd.load_and_validate_delivery_provenance_sidecar(dup_file)
+    assert exc_dup.value.reason_code == gd.REASON_INVALID_FORMAT
+
+    nan_out = tmp_path / "nan-sidecar.json"
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_nan:
+        gd.write_delivery_provenance_sidecar(
+            nan_out,
+            _sample_v2_views(),
+            source_sha256={"src": out_hex},
+            outputs={"out": out_hex},
+            candidate_freeze_digest=_sample_freeze_digest(),
+            denominators={"bad_float": float("nan")},
+        )
+    assert exc_nan.value.reason_code == gd.REASON_INVALID_FORMAT
+    assert not nan_out.exists()
