@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import ast
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from decimal import Decimal, InvalidOperation
 import hashlib
 import math
@@ -14,7 +14,6 @@ from types import MappingProxyType
 from typing import Any
 
 import pandas as pd
-from tqdm import tqdm
 
 from nl2sql import NL2SQLAgent
 from utils import get_token, run_stage, settings
@@ -1037,6 +1036,16 @@ def _call_agent(
     }
 
 
+def _iter_progress(
+    iterable: Iterable[Any], *, total: int, desc: str
+) -> Iterable[Any]:
+    try:
+        from tqdm import tqdm
+    except ModuleNotFoundError:
+        return iterable
+    return tqdm(iterable, total=total, desc=desc)
+
+
 def eval_nl2sql(
     data: pd.DataFrame,
     nlsql_agent: Any,
@@ -1059,7 +1068,7 @@ def eval_nl2sql(
     answer_correct_list: list[Any] = []
     execution_status_list: list[str] = []
 
-    rows_iter = tqdm(
+    rows_iter = _iter_progress(
         result_df.iterrows(), total=len(result_df), desc="NL2SQL Eval"
     )
     for pos, (qix, row) in enumerate(rows_iter):

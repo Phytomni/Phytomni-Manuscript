@@ -9,6 +9,8 @@ import os
 from pathlib import Path
 import socket
 import sqlite3
+import sys
+import types
 
 import pandas as pd
 import pytest
@@ -682,3 +684,52 @@ def test_result_version_validation_and_no_root_scripts_import():
                     assert alias.name.split(".")[0] != "scripts"
             elif isinstance(node, ast.ImportFrom) and node.module:
                 assert node.module.split(".")[0] != "scripts"
+
+
+def test_exp_nl2sql_handles_optional_tqdm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tree = ast.parse((SRC / "exp_nl2sql.py").read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            assert all(a.name.split(".")[0] != "tqdm" for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            assert node.module.split(".")[0] != "tqdm"
+
+    monkeypatch.syspath_prepend(str(SRC))
+    monkeypatch.delitem(sys.modules, "exp_nl2sql", raising=False)
+    monkeypatch.setitem(sys.modules, "tqdm", None)
+
+    import exp_nl2sql
+
+    rows = [
+        (
+            "SELECT gene FROM t",
+            [[{"column_name": "gene"}], [{"cell_value": "OsNAC1"}]],
+        )
+    ]
+    df = pd.DataFrame(
+        {"Rewrite_Result": ["find gene"], "Standard_Answer": ["OsNAC1"]}
+    )
+
+    no_tqdm = exp_nl2sql.eval_nl2sql(df, _StubAgent(rows), result_version="v2")
+    assert no_tqdm.iloc[0]["cell_value"] == "OsNAC1"
+    assert no_tqdm.iloc[0]["execution_status"] == "ok"
+    assert bool(no_tqdm.iloc[0]["result_correct"]) is True
+
+    calls: list[tuple[int, str]] = []
+
+    def _fake_tqdm(iterable: object, *, total: int, desc: str) -> object:
+        calls.append((total, desc))
+        return iterable
+
+    monkeypatch.setitem(
+        sys.modules, "tqdm", types.SimpleNamespace(tqdm=_fake_tqdm)
+    )
+    with_tqdm = exp_nl2sql.eval_nl2sql(
+        df, _StubAgent(rows), result_version="v2"
+    )
+    assert with_tqdm.iloc[0]["cell_value"] == "OsNAC1"
+    assert with_tqdm.iloc[0]["execution_status"] == "ok"
+    assert bool(with_tqdm.iloc[0]["result_correct"]) is True
+    assert calls == [(1, "NL2SQL Eval")]
