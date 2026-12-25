@@ -21,3 +21,12 @@ Before running, check that the kernel's working directory is
 root. The notebook downloads the [benchmark](https://huggingface.co/datasets/Phytomni/PhytoBench-Analysis)
 to `./PhytoBench-Analysis/` if absent and writes to `./submit_log/`.
 Git ignores these paths under the evaluation directory, not at the repository root.
+
+## Contract Boundary Note
+
+`evaluation_scripts.ipynb` is a legacy direct-submission workflow and is **not**
+authoritative for `genome-delivery` `1.0.0` `science-proof` or dual-cutoff
+delivery verification. Offline contract verification lives in
+`scripts/genome_delivery_contract.py` and `tests/test_genome_delivery_contract.py`
+against the locked vendored pack under
+`tests/fixtures/contracts/bot/genome-delivery/v1/`.
