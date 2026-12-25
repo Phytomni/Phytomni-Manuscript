@@ -34,6 +34,21 @@ LEGACY_CONTRACT_VERSION = "0"
 PROVENANCE_SCHEMA_VERSION = 1
 PROVENANCE_RULE_VERSION = "genome-delivery-v1"
 PROVENANCE_MODE_DEFAULT = "offline_audit"
+R5_R6_SUITE_NAME = "r5_r6_cross_cases"
+R5_R6_FIXTURE_RELPATH = "fixtures/r5_r6_cross_cases.json"
+EXPECTED_R5_R6_SCENARIO_IDS = (
+    "r5_r6_01_late_receipt_and_first_late_delivery",
+    "r5_r6_02_budget_and_stop_races",
+    "r5_r6_03_parent_terminal_and_third_block_boundary",
+    "r5_r6_04_late_evidence_selection_lock",
+    "r5_r6_05_same_source_late_evidence_and_transfer_atomicity",
+    "r5_r6_06_multi_failure_formal_vs_supplemental_invariance",
+    "r5_r6_07_equal_coverage_tie_and_report_conflict_isolation",
+    "r5_r6_08_entry_close_order_and_in_progress_stats",
+    "r5_r6_09_expired_confirmation_and_supplemental_reuse",
+    "r5_r6_10_supplemental_explicit_reference_and_exact_correction",
+    "r5_r6_11_post_close_late_delivery_identity_and_frozen_batch",
+)
 
 REASON_INVALID_FORMAT = "invalid_format"
 REASON_INVALID_DIGEST = "invalid_digest"
@@ -277,6 +292,118 @@ _SIDECAR_OPTIONAL_KEYS = frozenset({"denominators", "exclusions"})
 _NON_REUSABLE_AXIS_VALUES = frozenset(
     {"ineligible", "invalidated", "historical_only"}
 )
+_R5_R6_TOP_KEYS = frozenset(
+    {
+        "contract_name",
+        "contract_version",
+        "scenario_count",
+        "scenarios",
+        "suite",
+    }
+)
+_R5_R6_SCENARIO_KEYS = frozenset(
+    {
+        "id",
+        "summary",
+        "acceptance_refs",
+        "delivery_view",
+        "companions",
+        "expected",
+    }
+)
+_R5_R6_COMPANION_EXPECTATIONS: dict[str, dict[str, tuple[str, str]]] = {
+    "r5_r6_01_late_receipt_and_first_late_delivery": {
+        "on_time_late": ("on_time_late_receipt", "late"),
+        "unproven_complete": ("post_deadline_unproven_blocked", "complete"),
+    },
+    "r5_r6_02_budget_and_stop_races": {
+        "hold_can_download": ("isolation_hold_wins", "can_download"),
+        "stopped_delivery_axis": (
+            "stop_pending_blocks_unsent",
+            "axes.delivery",
+        ),
+    },
+    "r5_r6_03_parent_terminal_and_third_block_boundary": {
+        "pending_can_download": (
+            "parent_terminal_pending_staged",
+            "can_download",
+        ),
+    },
+    "r5_r6_04_late_evidence_selection_lock": {
+        "pre_lock_complete": ("pre_lock_source_b_wins", "complete"),
+    },
+    "r5_r6_05_same_source_late_evidence_and_transfer_atomicity": {
+        "transfer_failed_can_download": (
+            "group_transfer_failed_atomic",
+            "can_download",
+        ),
+        "transfer_failed_formal_files": (
+            "group_transfer_failed_atomic",
+            "len:formal_files",
+        ),
+    },
+    "r5_r6_06_multi_failure_formal_vs_supplemental_invariance": {},
+    "r5_r6_07_equal_coverage_tie_and_report_conflict_isolation": {
+        "supp_failure_can_download": (
+            "supplemental_failure_keeps_formal",
+            "can_download",
+        ),
+        "supp_failure_retracted": (
+            "supplemental_failure_keeps_formal",
+            "retracted",
+        ),
+    },
+    "r5_r6_08_entry_close_order_and_in_progress_stats": {
+        "expired_service_axis": (
+            "expired_without_terminal_evidence",
+            "axes.service",
+        ),
+        "retry_execution_axis": (
+            "formal_retry_in_progress",
+            "axes.execution",
+        ),
+    },
+    "r5_r6_09_expired_confirmation_and_supplemental_reuse": {
+        "standalone_reusable": (
+            "supplemental_standalone_reuse_eligible",
+            "reusable",
+        ),
+        "standalone_reuse_axis": (
+            "supplemental_standalone_reuse_eligible",
+            "axes.reuse",
+        ),
+    },
+    "r5_r6_10_supplemental_explicit_reference_and_exact_correction": {
+        "retracted_can_download": (
+            "retracted_exact_version_blocked",
+            "can_download",
+        ),
+    },
+    "r5_r6_11_post_close_late_delivery_identity_and_frozen_batch": {
+        "open_delivery_complete": ("open_delivery_verified_once", "complete"),
+        "open_delivery_service": ("open_delivery_verified_once", "service"),
+    },
+}
+_R5_R6_PRIMARY_EXPECTATIONS: dict[str, str] = {
+    "primary_complete": "complete",
+    "primary_late": "late",
+    "primary_late_delivery_eligible": "late_delivery_eligible",
+    "primary_formal_missing": "formal_missing",
+    "primary_formal_files": "len:formal_files",
+    "primary_supplements": "len:supplements",
+    "primary_candidates": "len:candidates",
+    "primary_group_revision": "formal_groups[0].group_revision",
+    "primary_current_work_report_version": "current_work_report_version",
+    "primary_historical_service": "historical_service",
+    "primary_current_goal_met": "current_goal_met",
+    "primary_reusable": "reusable",
+    "primary_delivery_axis": "axes.delivery",
+    "primary_service_axis": "axes.service",
+    "primary_reuse_axis": "axes.reuse",
+    "primary_execution_axis": "axes.execution",
+    "primary_goal_axis": "axes.goal",
+    "primary_reproduction_axis": "axes.reproduction",
+}
 
 
 class GenomeDeliveryContractError(ValueError):
@@ -2061,3 +2188,280 @@ def load_and_validate_delivery_provenance_sidecar(
         forbidden=forbidden,
         expected_lock=expected_lock,
     )
+
+
+def _extract_view_expectation(
+    view: Mapping[str, Any], spec: str, path: str
+) -> Any:
+    if spec.startswith("len:"):
+        key = spec[4:]
+        items = view.get(key)
+        if not isinstance(items, list):
+            _fail(REASON_INVALID_FORMAT, f"{path}.{key}", "expected list")
+        return len(items)
+    if spec.startswith("axes."):
+        axis_name = spec[5:]
+        return view["axes"][axis_name]
+    if spec == "formal_groups[0].group_revision":
+        groups = view.get("formal_groups")
+        if not isinstance(groups, list) or not groups:
+            _fail(
+                REASON_CONFLATION,
+                f"{path}.formal_groups",
+                "expected at least one formal group for revision check",
+            )
+        return groups[0]["group_revision"]
+    return view[spec]
+
+
+def validate_r5_r6_cross_cases(
+    payload: Any,
+    *,
+    path: str = R5_R6_SUITE_NAME,
+    forbidden: frozenset[str] = _FORBIDDEN_PRIVATE_FIELDS,
+) -> dict[str, Any]:
+    """Validate the 11-scenario R5 x R6 cross-case fixture suite."""
+    _reject_forbidden_fields(payload, path, forbidden)
+    if not isinstance(payload, Mapping) or set(payload) != _R5_R6_TOP_KEYS:
+        _fail(REASON_INVALID_FORMAT, path, "invalid r5_r6_cross_cases keys")
+    if payload["contract_name"] != CONTRACT_NAME:
+        _fail(REASON_INVALID_FORMAT, f"{path}.contract_name", "wrong name")
+    if payload["contract_version"] != CONTRACT_VERSION:
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.contract_version",
+            "wrong contract_version",
+        )
+    if payload["suite"] != R5_R6_SUITE_NAME:
+        _fail(REASON_INVALID_FORMAT, f"{path}.suite", "wrong suite name")
+    scenario_count = _require_non_neg_int(payload, "scenario_count", path)
+    scenarios_raw = payload.get("scenarios")
+    if not isinstance(scenarios_raw, list):
+        _fail(REASON_INVALID_FORMAT, f"{path}.scenarios", "expected list")
+    if scenario_count != len(EXPECTED_R5_R6_SCENARIO_IDS) or len(
+        scenarios_raw
+    ) != len(EXPECTED_R5_R6_SCENARIO_IDS):
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.scenarios",
+            f"expected exactly {len(EXPECTED_R5_R6_SCENARIO_IDS)} scenarios",
+        )
+
+    validated_scenarios: list[dict[str, Any]] = []
+    primary_views: list[dict[str, Any]] = []
+    all_views: list[dict[str, Any]] = []
+    seen_scenario_ids: list[str] = []
+    seen_run_ids: set[str] = set()
+
+    for idx, entry in enumerate(scenarios_raw):
+        spath = f"{path}.scenarios[{idx}]"
+        if (
+            not isinstance(entry, Mapping)
+            or set(entry) != _R5_R6_SCENARIO_KEYS
+        ):
+            _fail(REASON_INVALID_FORMAT, spath, "invalid scenario keys")
+        sid = _require_non_empty_str(entry, "id", spath)
+        if sid in seen_scenario_ids:
+            _fail(
+                REASON_INVALID_FORMAT,
+                f"{spath}.id",
+                f"duplicate scenario id {sid!r}",
+            )
+        seen_scenario_ids.append(sid)
+        summary = _require_non_empty_str(entry, "summary", spath)
+        refs = entry.get("acceptance_refs")
+        if (
+            not isinstance(refs, list)
+            or not refs
+            or not all(isinstance(r, str) and r.strip() for r in refs)
+        ):
+            _fail(
+                REASON_INVALID_FORMAT,
+                f"{spath}.acceptance_refs",
+                "expected non-empty list[str]",
+            )
+        primary = validate_delivery_view(
+            entry["delivery_view"],
+            path=f"{spath}.delivery_view",
+            forbidden=forbidden,
+        )
+        if primary["contract_mode"] != "v2":
+            _fail(
+                REASON_INVALID_FORMAT,
+                f"{spath}.delivery_view.contract_mode",
+                "R5 x R6 scenario requires v2 delivery_view",
+            )
+        p_run_id = _require_non_empty_str(
+            primary, "run_id", f"{spath}.delivery_view"
+        )
+        if p_run_id in seen_run_ids:
+            _fail(
+                REASON_CONFLATION,
+                f"{spath}.delivery_view.run_id",
+                f"duplicate run_id {p_run_id!r}",
+            )
+        seen_run_ids.add(p_run_id)
+        primary_views.append(primary)
+        all_views.append(primary)
+
+        companions_raw = entry.get("companions")
+        if not isinstance(companions_raw, Mapping):
+            _fail(
+                REASON_INVALID_FORMAT,
+                f"{spath}.companions",
+                "expected mapping",
+            )
+        companions: dict[str, dict[str, Any]] = {}
+        for cname, cview in companions_raw.items():
+            if not isinstance(cname, str) or not cname.strip():
+                _fail(
+                    REASON_INVALID_FORMAT,
+                    f"{spath}.companions",
+                    "expected non-empty companion keys",
+                )
+            cpath = f"{spath}.companions.{cname}"
+            checked = validate_delivery_view(
+                cview, path=cpath, forbidden=forbidden
+            )
+            if checked["contract_mode"] != "v2":
+                _fail(
+                    REASON_INVALID_FORMAT,
+                    f"{cpath}.contract_mode",
+                    "R5 x R6 companion requires v2 delivery_view",
+                )
+            c_run_id = _require_non_empty_str(checked, "run_id", cpath)
+            if c_run_id in seen_run_ids:
+                _fail(
+                    REASON_CONFLATION,
+                    f"{cpath}.run_id",
+                    f"duplicate run_id {c_run_id!r}",
+                )
+            seen_run_ids.add(c_run_id)
+            companions[cname] = checked
+            all_views.append(checked)
+
+        expected = entry.get("expected")
+        if not isinstance(expected, Mapping) or not expected:
+            _fail(
+                REASON_INVALID_FORMAT,
+                f"{spath}.expected",
+                "expected non-empty expectation mapping",
+            )
+        validated_scenarios.append(
+            {
+                "id": sid,
+                "summary": summary,
+                "acceptance_refs": list(refs),
+                "delivery_view": primary,
+                "companions": companions,
+                "expected": dict(expected),
+            }
+        )
+
+    if tuple(seen_scenario_ids) != EXPECTED_R5_R6_SCENARIO_IDS:
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.scenarios",
+            "scenario IDs do not match the canonical 11 R5 x R6 sequence",
+        )
+    return {
+        "contract_name": CONTRACT_NAME,
+        "contract_version": CONTRACT_VERSION,
+        "suite": R5_R6_SUITE_NAME,
+        "scenario_count": scenario_count,
+        "scenarios": validated_scenarios,
+        "primary_views": primary_views,
+        "all_views": all_views,
+    }
+
+
+def load_and_validate_r5_r6_cross_cases(
+    pack_dir: Path,
+    lock_path: Path,
+    *,
+    forbidden: frozenset[str] = _FORBIDDEN_PRIVATE_FIELDS,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Verify pack/lock integrity, then load and validate 11 R5 x R6 cases."""
+    lock = verify_vendored_pack(pack_dir, lock_path)
+    fixture_path = pack_dir / R5_R6_FIXTURE_RELPATH
+    try:
+        audit_common.reject_symlink_components(fixture_path)
+        st = fixture_path.lstat()
+    except (OSError, ValueError) as exc:
+        raise GenomeDeliveryContractError(
+            REASON_INVALID_FORMAT, R5_R6_FIXTURE_RELPATH, str(exc)
+        ) from exc
+    if not stat.S_ISREG(st.st_mode):
+        _fail(
+            REASON_INVALID_FORMAT,
+            R5_R6_FIXTURE_RELPATH,
+            "fixture path is not a regular file",
+        )
+    try:
+        parsed = audit_common.load_strict_json_bytes(fixture_path.read_bytes())
+    except audit_common.StrictJsonError as exc:
+        raise GenomeDeliveryContractError(
+            REASON_INVALID_FORMAT, R5_R6_FIXTURE_RELPATH, str(exc)
+        ) from exc
+    validated = validate_r5_r6_cross_cases(
+        parsed, path=R5_R6_SUITE_NAME, forbidden=forbidden
+    )
+    return lock, validated
+
+
+def replay_r5_r6_cross_cases(
+    payload: Mapping[str, Any],
+    *,
+    forbidden: frozenset[str] = _FORBIDDEN_PRIVATE_FIELDS,
+) -> dict[str, Any]:
+    """Replay and assert every expectation across all 11 R5 x R6 scenarios."""
+    validated = validate_r5_r6_cross_cases(
+        payload, path=R5_R6_SUITE_NAME, forbidden=forbidden
+    )
+    checked_expectations = 0
+    for scenario in validated["scenarios"]:
+        sid = scenario["id"]
+        primary = scenario["delivery_view"]
+        companions = scenario["companions"]
+        companion_map = _R5_R6_COMPANION_EXPECTATIONS[sid]
+        for exp_key, exp_val in scenario["expected"].items():
+            if exp_key in _R5_R6_PRIMARY_EXPECTATIONS:
+                spec = _R5_R6_PRIMARY_EXPECTATIONS[exp_key]
+                actual = _extract_view_expectation(
+                    primary, spec, f"{sid}.delivery_view"
+                )
+            elif exp_key in companion_map:
+                cname, spec = companion_map[exp_key]
+                if cname not in companions:
+                    _fail(
+                        REASON_INVALID_FORMAT,
+                        f"{sid}.companions.{cname}",
+                        "missing required companion view",
+                    )
+                actual = _extract_view_expectation(
+                    companions[cname], spec, f"{sid}.companions.{cname}"
+                )
+            else:
+                _fail(
+                    REASON_INVALID_FORMAT,
+                    f"{sid}.expected.{exp_key}",
+                    "unsupported or unverified expectation key",
+                )
+            if type(actual) is not type(exp_val) or actual != exp_val:
+                _fail(
+                    REASON_CONFLATION,
+                    f"{sid}.expected.{exp_key}",
+                    f"expected {exp_val!r}, got {actual!r}",
+                )
+            checked_expectations += 1
+    return {
+        "suite": R5_R6_SUITE_NAME,
+        "scenario_count": validated["scenario_count"],
+        "total_views": len(validated["all_views"]),
+        "scenario_ids": [sc["id"] for sc in validated["scenarios"]],
+        "checked_expectations": checked_expectations,
+        "primary_metrics": summarize_cutoff_snapshot(
+            validated["primary_views"]
+        ),
+        "all_views_metrics": summarize_cutoff_snapshot(validated["all_views"]),
+    }

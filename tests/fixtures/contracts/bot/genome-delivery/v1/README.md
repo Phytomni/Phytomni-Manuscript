@@ -11,10 +11,30 @@ Versioned, manifest-locked consumer contract pack for `genome-delivery`
   fields, and the seven canonical acceptance cases.
 - `fixtures/*.json` are generated directly from
   `mcp_server_phytomni.contracts.genome_delivery.project(view, actor)` wire
-  outputs (`to_wire_dict()`) plus a dual-cutoff replay fixture
-  (`fixtures/dual_cutoff_replay.json`).
+  outputs (`to_wire_dict()`), including the seven canonical case fixtures,
+  a dual-cutoff replay fixture (`fixtures/dual_cutoff_replay.json`), and all
+  eleven R5 x R6 cross-scenario fixtures (`fixtures/r5_r6_cross_cases.json`).
 - `MANIFEST.sha256` locks every file in this pack for offline verification and
   downstream vendoring (for example in `Phytomni-Manuscript`).
+
+## R5 x R6 Cross-Scenario Fixtures (`fixtures/r5_r6_cross_cases.json`)
+
+The `r5_r6_cross_cases.json` suite locks eleven deterministic wire scenarios
+spanning bounded late delivery (`R5`) and separated formal/supplemental
+publication (`R6`):
+
+1. `r5_r6_01_late_receipt_and_first_late_delivery` (`A07`)
+1. `r5_r6_02_budget_and_stop_races` (`A07`, `A09`)
+1. `r5_r6_03_parent_terminal_and_third_block_boundary` (`A04`, `A05`)
+1. `r5_r6_04_late_evidence_selection_lock` (`A07`, `A11`)
+1. `r5_r6_05_same_source_late_evidence_and_transfer_atomicity` (`A11`)
+1. `r5_r6_06_multi_failure_formal_vs_supplemental_invariance` (`A11`, `A12`)
+1. `r5_r6_07_equal_coverage_tie_and_report_conflict_isolation` (`A11`, `A15`)
+1. `r5_r6_08_entry_close_order_and_in_progress_stats` (`A12`)
+1. `r5_r6_09_expired_confirmation_and_supplemental_reuse` (`A10`, `A14`)
+1. `r5_r6_10_supplemental_explicit_reference_and_exact_correction`
+   (`A13`, `A16`)
+1. `r5_r6_11_post_close_late_delivery_identity_and_frozen_batch` (`A12`)
 
 ## Wire Negotiation
 

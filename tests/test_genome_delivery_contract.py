@@ -28,9 +28,9 @@ PACK = (
     / "v1"
 )
 LOCK_PATH = PACK.parent / "v1.lock.json"
-EXPECTED_BOT_SHA = "4e952a00bea09be303c2f04d41f7a0633edaa582"
+EXPECTED_BOT_SHA = "64d70e03808ee2e2666337cbd6fe3b8d1647efa0"
 EXPECTED_MANIFEST_SHA256 = (
-    "8a37163d1bd5d9cf0edfaeb0d55296ecbce46f0019df616a96b73529b3bed027"
+    "08463121fb3f4542856463bd22464dfd207271f11f6f31404bb59c14b843be33"
 )
 
 
@@ -864,3 +864,249 @@ def test_provenance_sidecar_rejects_all_25_forbidden_fields_and_bad_io(
         )
     assert exc_nan.value.reason_code == gd.REASON_INVALID_FORMAT
     assert not nan_out.exists()
+
+
+def test_r5_r6_eleven_cross_scenarios_load_replay_and_match_lock() -> None:
+    delivery = _read_json("delivery.json")
+    forbidden = frozenset(delivery["forbidden_public_schema_fields"])
+    assert len(forbidden) == 25
+
+    lock, suite = gd.load_and_validate_r5_r6_cross_cases(
+        PACK, LOCK_PATH, forbidden=forbidden
+    )
+    assert lock["commit"] == EXPECTED_BOT_SHA
+    assert lock["manifest_sha256"] == EXPECTED_MANIFEST_SHA256
+    assert suite["scenario_count"] == 11
+    assert len(suite["scenarios"]) == 11
+    assert len(suite["primary_views"]) == 11
+    assert len(suite["all_views"]) == 24
+    assert (
+        tuple(sc["id"] for sc in suite["scenarios"])
+        == gd.EXPECTED_R5_R6_SCENARIO_IDS
+    )
+
+    raw_suite = _read_json(gd.R5_R6_FIXTURE_RELPATH)
+    assert (
+        gd.find_forbidden_private_fields(raw_suite, forbidden=forbidden) == ()
+    )
+
+    report = gd.replay_r5_r6_cross_cases(raw_suite, forbidden=forbidden)
+    assert report["suite"] == gd.R5_R6_SUITE_NAME
+    assert report["scenario_count"] == 11
+    assert report["total_views"] == 24
+    assert report["checked_expectations"] == sum(
+        len(sc["expected"]) for sc in suite["scenarios"]
+    )
+    assert report["checked_expectations"] >= 45
+    assert report["primary_metrics"] == {
+        "total_runs": 11,
+        "complete_runs": 4,
+        "service_success_runs": 4,
+        "goal_met_runs": 3,
+        "reusable_runs": 3,
+        "late_supplemented_runs": 4,
+    }
+
+    by_id = {sc["id"]: sc for sc in suite["scenarios"]}
+    for late_supp_id in (
+        "r5_r6_04_late_evidence_selection_lock",
+        "r5_r6_06_multi_failure_formal_vs_supplemental_invariance",
+        "r5_r6_09_expired_confirmation_and_supplemental_reuse",
+        "r5_r6_11_post_close_late_delivery_identity_and_frozen_batch",
+    ):
+        dv = by_id[late_supp_id]["delivery_view"]
+        assert dv["complete"] is False
+        assert dv["formal_missing"] == ["report"]
+        assert len(dv["formal_groups"]) == 1
+        assert len(dv["supplements"]) == 1
+        assert dv["axes"]["delivery"] == "late_supplemented"
+        assert dv["historical_service"] == "failed"
+
+    sc10 = by_id[
+        "r5_r6_10_supplemental_explicit_reference_and_exact_correction"
+    ]
+    assert sc10["delivery_view"]["historical_service"] == "success"
+    assert sc10["delivery_view"]["current_goal_met"] is False
+    assert sc10["delivery_view"]["reusable"] is False
+    assert sc10["delivery_view"]["axes"]["reuse"] == "invalidated"
+    retracted_comp = sc10["companions"]["retracted_exact_version_blocked"]
+    assert retracted_comp["retracted"] is True
+    assert retracted_comp["can_download"] is False
+    assert retracted_comp["reusable"] is False
+
+
+def test_r5_r6_dual_cutoff_invariance_and_sidecar_roundtrip(
+    tmp_path: Path,
+) -> None:
+    lock, suite = gd.load_and_validate_r5_r6_cross_cases(PACK, LOCK_PATH)
+    post_primaries = suite["primary_views"]
+
+    # Construct pre-cutoff snapshot before post-cutoff late supplements link.
+    pre_primaries = copy.deepcopy(post_primaries)
+    for view in pre_primaries:
+        if view["axes"]["delivery"] == "late_supplemented":
+            supp_ids = {g["group_id"] for g in view["supplements"]}
+            view["supplements"] = []
+            view["late"] = False
+            view["axes"]["delivery"] = "partial"
+            view["actual_delivery_times"] = {
+                gid: ts
+                for gid, ts in view["actual_delivery_times"].items()
+                if gid not in supp_ids
+            }
+
+    replay_metrics = gd.verify_dual_cutoff_replay(
+        pre_primaries, post_primaries
+    )
+    assert replay_metrics == {
+        "total_runs": 11,
+        "complete_runs": 4,
+        "service_success_runs": 4,
+        "goal_met_runs": 3,
+        "reusable_runs": 3,
+        "late_supplemented_runs_pre_cutoff": 0,
+        "late_supplemented_runs_post_cutoff": 4,
+    }
+
+    freeze = gd.build_candidate_freeze_digest(
+        bot_commit_sha=lock["commit"],
+        wheel_sha256="1" * 64,
+        execution_runtime_archive_sha256="2" * 64,
+        execution_runtime_manifest_sha256="3" * 64,
+        delivery_pack_manifest_sha256=PACK / vc.MANIFEST_NAME,
+    )
+    out_hex = hashlib.sha256(b"r5-r6-summary").hexdigest()
+
+    # Round-trip sidecar for the 11 primary R5 x R6 views.
+    primary_sidecar_path = tmp_path / "r5-r6-primaries-provenance.json"
+    gd.write_delivery_provenance_sidecar(
+        primary_sidecar_path,
+        post_primaries,
+        source_sha256={
+            "r5_r6_cross_cases": PACK / gd.R5_R6_FIXTURE_RELPATH,
+            "delivery_pack_manifest": PACK / vc.MANIFEST_NAME,
+        },
+        outputs={"r5_r6_primaries.tsv": out_hex},
+        candidate_freeze_digest=freeze,
+        expected_lock=lock,
+    )
+    assert str(tmp_path) not in primary_sidecar_path.read_text(
+        encoding="utf-8"
+    )
+    loaded_primaries = gd.load_and_validate_delivery_provenance_sidecar(
+        primary_sidecar_path, expected_lock=lock
+    )
+    assert loaded_primaries["group_provenance"]["formal_group_count"] == 11
+    assert (
+        loaded_primaries["group_provenance"]["supplemental_group_count"] == 5
+    )
+    assert (
+        loaded_primaries["group_provenance"]["late_supplemental_group_count"]
+        == 5
+    )
+    assert loaded_primaries["verdict_axes_summary"]["total_runs"] == 11
+    for counts in loaded_primaries["verdict_axes_summary"]["axes"].values():
+        assert sum(counts.values()) == 11
+    assert loaded_primaries["release_fence"]["release_allowed"] is False
+    assert (
+        loaded_primaries["candidate_freeze_digest"]["bot_commit_sha"]
+        == EXPECTED_BOT_SHA
+    )
+    assert (
+        loaded_primaries["candidate_freeze_digest"][
+            "delivery_pack_manifest_sha256"
+        ]
+        == EXPECTED_MANIFEST_SHA256
+    )
+
+    # Round-trip sidecar for all 24 R5 x R6 views (11 primary + 13 companion).
+    all_sidecar_path = tmp_path / "r5-r6-all24-provenance.json"
+    gd.write_delivery_provenance_sidecar(
+        all_sidecar_path,
+        suite["all_views"],
+        source_sha256={"r5_r6_cross_cases": PACK / gd.R5_R6_FIXTURE_RELPATH},
+        outputs={"r5_r6_all24.tsv": out_hex},
+        candidate_freeze_digest=freeze,
+        expected_lock=lock,
+    )
+    loaded_all = gd.load_and_validate_delivery_provenance_sidecar(
+        all_sidecar_path, expected_lock=lock
+    )
+    assert loaded_all["group_provenance"]["formal_group_count"] == 19
+    assert loaded_all["group_provenance"]["supplemental_group_count"] == 5
+    assert loaded_all["verdict_axes_summary"]["total_runs"] == 24
+    retracted_run = loaded_all["verdict_axes_summary"]["by_run"][
+        "run-r5r6-10-retracted"
+    ]
+    assert retracted_run["retracted"] is True
+    assert retracted_run["reusable"] is False
+
+
+def test_r5_r6_negative_tampering_conflation_and_forbidden_fields(
+    tmp_path: Path,
+) -> None:
+    delivery = _read_json("delivery.json")
+    forbidden = frozenset(delivery["forbidden_public_schema_fields"])
+    raw_suite = _read_json(gd.R5_R6_FIXTURE_RELPATH)
+
+    # 1. Tampering with r5_r6_cross_cases.json in a vendored copy fails lock.
+    pack_copy = tmp_path / "v1"
+    lock_copy = tmp_path / "v1.lock.json"
+    shutil.copytree(PACK, pack_copy)
+    shutil.copy2(LOCK_PATH, lock_copy)
+    fixture_copy = pack_copy / gd.R5_R6_FIXTURE_RELPATH
+    fixture_copy.write_bytes(fixture_copy.read_bytes() + b"\n")
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_tamper:
+        gd.load_and_validate_r5_r6_cross_cases(pack_copy, lock_copy)
+    assert exc_tamper.value.reason_code == gd.REASON_INVALID_FORMAT
+
+    # 2. Missing scenario (10 instead of 11) fails closed.
+    short_suite = copy.deepcopy(raw_suite)
+    short_suite["scenarios"].pop()
+    short_suite["scenario_count"] = 10
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_short:
+        gd.validate_r5_r6_cross_cases(short_suite)
+    assert exc_short.value.reason_code == gd.REASON_INVALID_FORMAT
+
+    # 3. Unknown/unverified expectation key fails closed.
+    bad_exp = copy.deepcopy(raw_suite)
+    bad_exp["scenarios"][0]["expected"]["unmapped_assertion"] = True
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_exp:
+        gd.replay_r5_r6_cross_cases(bad_exp)
+    assert exc_exp.value.reason_code == gd.REASON_INVALID_FORMAT
+
+    # 4. Late supplement flipping complete=True in r5_r6_04 fails closed.
+    bad_s4 = copy.deepcopy(raw_suite)
+    bad_s4["scenarios"][3]["delivery_view"]["complete"] = True
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_s4:
+        gd.replay_r5_r6_cross_cases(bad_s4)
+    assert exc_s4.value.reason_code == gd.REASON_CONFLATION
+
+    # 5. Rewriting historical_service in r5_r6_10 fails replay check.
+    bad_s10 = copy.deepcopy(raw_suite)
+    bad_s10["scenarios"][9]["delivery_view"]["historical_service"] = "failed"
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_s10:
+        gd.replay_r5_r6_cross_cases(bad_s10)
+    assert exc_s10.value.reason_code == gd.REASON_CONFLATION
+
+    # 6. Isolation hold companion allowing download in r5_r6_02 fails replay.
+    bad_s2 = copy.deepcopy(raw_suite)
+    bad_s2["scenarios"][1]["companions"]["isolation_hold_wins"][
+        "can_download"
+    ] = True
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_s2:
+        gd.replay_r5_r6_cross_cases(bad_s2)
+    assert exc_s2.value.reason_code == gd.REASON_CONFLATION
+
+    # 7. All 25 forbidden private fields fail closed recursively across suite.
+    for idx, key in enumerate(sorted(forbidden)):
+        leaked = copy.deepcopy(raw_suite)
+        if idx % 2 == 0:
+            leaked["scenarios"][idx % 11]["delivery_view"][key] = "redacted"
+        else:
+            leaked["scenarios"][0]["companions"]["on_time_late_receipt"][
+                "formal_groups"
+            ][0][key] = "redacted"
+        with pytest.raises(gd.GenomeDeliveryContractError) as exc_priv:
+            gd.validate_r5_r6_cross_cases(leaked, forbidden=forbidden)
+        assert exc_priv.value.reason_code == gd.REASON_PRIVATE_FIELD
