@@ -28,9 +28,9 @@ PACK = (
     / "v1"
 )
 LOCK_PATH = PACK.parent / "v1.lock.json"
-EXPECTED_BOT_SHA = "356abc903b112835746f3b1d76b172eda11bc482"
+EXPECTED_BOT_SHA = "6e101fed2e440a1e54badf4f6257000bbbdcdf3e"
 EXPECTED_MANIFEST_SHA256 = (
-    "77d0d03bb08fe50ac46bd173ebd66bbd7dc226d2e69105cef4c2aec822021998"
+    "bdf3daeae19ba60351b42d52dfa830db3b9bbeed3c4e5ab7191860e0befd2959"
 )
 
 
@@ -1116,6 +1116,9 @@ def test_r5_r6_negative_tampering_conflation_and_forbidden_fields(
 EMPIRICAL_PROBE_DIGEST = (
     "06930f267f56d5afd1717dae5a22ea0eae246f71ad56414cd00a9a60036c5c06"
 )
+LIVE_ACCEPTANCE_DIGEST = (
+    "5bff8556640ce7a4ae9e134c7dd57114c1cb6fcd46e4c98da575c99152512cef"
+)
 
 
 def _signed_three_repo_fence() -> dict[str, Any]:
@@ -1644,9 +1647,16 @@ def test_v2_delivery_view_optional_deployment_profile_and_residual_risks() -> (
 
 def test_vendored_delivery_json_deployment_profiles_contract() -> None:
     delivery = _read_json("delivery.json")
+    assert delivery["sign_off_status"] == {
+        "web_consumer": "signed",
+        "manuscript_consumer": "signed",
+        "platform_enforcement": "unverified",
+        "release_owner": "pending_signoff",
+    }
     profiles = gd.validate_delivery_pack_deployment_profiles(
         delivery,
         expected_empirical_probe_digest=EMPIRICAL_PROBE_DIGEST,
+        expected_live_acceptance_digest=LIVE_ACCEPTANCE_DIGEST,
     )
     assert profiles["default_profile"] == "legacy"
     assert profiles["supported_profiles"] == [
@@ -1661,21 +1671,27 @@ def test_vendored_delivery_json_deployment_profiles_contract() -> None:
 
     tr_cfg = profiles["three_repo_enforced"]
     assert tr_cfg["a20_hard_isolation_status"] == "unverified"
-    assert tr_cfg["a20_three_repo_delivery_status"] == "unverified"
+    assert tr_cfg["a20_three_repo_delivery_status"] == "verified"
     assert tr_cfg["full_hard_isolated_release_allowed"] is False
-    assert tr_cfg["three_repo_release_allowed"] is False
+    assert tr_cfg["three_repo_release_allowed"] is True
     assert (
         tr_cfg["platform_enforcement"]
         == gd.PLATFORM_ENFORCEMENT_EMPIRICAL_PARTIAL
     )
     assert tr_cfg["empirical_probe_digest"] == EMPIRICAL_PROBE_DIGEST
+    assert tr_cfg["live_acceptance_digest"] == LIVE_ACCEPTANCE_DIGEST
     assert tr_cfg["continuation_strategy"] == "fresh_start_artifact_seeded"
     assert tr_cfg["analysis_time_unit"] == "minutes"
     assert tr_cfg["stop_reserve_seconds_min"] == 60
-    assert tr_cfg["residual_risks_acknowledged"] is False
+    assert tr_cfg["residual_risks_acknowledged"] is True
     assert tr_cfg["residual_risks"] == list(
         gd.DEFAULT_THREE_REPO_RESIDUAL_RISKS
     )
+    assert tr_cfg["sign_off_status"] == {
+        "web_consumer": "signed",
+        "manuscript_consumer": "signed",
+        "release_owner": "signed",
+    }
 
     # Anti-falsification tampering checks on vendored deployment_profiles.
     tampered_hard = copy.deepcopy(delivery)
@@ -1694,13 +1710,37 @@ def test_vendored_delivery_json_deployment_profiles_contract() -> None:
         gd.validate_delivery_pack_deployment_profiles(tampered_full_rel)
     assert exc_full.value.reason_code == gd.REASON_RELEASE_FENCE
 
-    tampered_tr_rel = copy.deepcopy(delivery)
-    tampered_tr_rel["deployment_profiles"]["three_repo_enforced"][
-        "three_repo_release_allowed"
+    tampered_hard_top = copy.deepcopy(delivery)
+    tampered_hard_top["deployment_profiles"]["full_hard_isolated"][
+        "full_hard_isolated_release_allowed"
     ] = True
-    with pytest.raises(gd.GenomeDeliveryContractError) as exc_tr:
-        gd.validate_delivery_pack_deployment_profiles(tampered_tr_rel)
-    assert exc_tr.value.reason_code == gd.REASON_RELEASE_FENCE
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_hard_top:
+        gd.validate_delivery_pack_deployment_profiles(tampered_hard_top)
+    assert exc_hard_top.value.reason_code == gd.REASON_RELEASE_FENCE
+
+    tampered_tr_unack = copy.deepcopy(delivery)
+    tampered_tr_unack["deployment_profiles"]["three_repo_enforced"][
+        "residual_risks_acknowledged"
+    ] = False
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_unack:
+        gd.validate_delivery_pack_deployment_profiles(tampered_tr_unack)
+    assert exc_unack.value.reason_code == gd.REASON_RELEASE_FENCE
+
+    tampered_tr_unsign = copy.deepcopy(delivery)
+    tampered_tr_unsign["deployment_profiles"]["three_repo_enforced"][
+        "sign_off_status"
+    ]["release_owner"] = "pending_signoff"
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_unsign:
+        gd.validate_delivery_pack_deployment_profiles(tampered_tr_unsign)
+    assert exc_unsign.value.reason_code == gd.REASON_RELEASE_FENCE
+
+    tampered_missing_live = copy.deepcopy(delivery)
+    del tampered_missing_live["deployment_profiles"]["three_repo_enforced"][
+        "live_acceptance_digest"
+    ]
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_missing_live:
+        gd.validate_delivery_pack_deployment_profiles(tampered_missing_live)
+    assert exc_missing_live.value.reason_code == gd.REASON_RELEASE_FENCE
 
     tampered_digest = copy.deepcopy(delivery)
     tampered_digest["deployment_profiles"]["three_repo_enforced"][
@@ -1712,6 +1752,17 @@ def test_vendored_delivery_json_deployment_profiles_contract() -> None:
             expected_empirical_probe_digest=EMPIRICAL_PROBE_DIGEST,
         )
     assert exc_dig.value.reason_code == gd.REASON_INVALID_DIGEST
+
+    tampered_live_digest = copy.deepcopy(delivery)
+    tampered_live_digest["deployment_profiles"]["three_repo_enforced"][
+        "live_acceptance_digest"
+    ] = "0" * 64
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_live_dig:
+        gd.validate_delivery_pack_deployment_profiles(
+            tampered_live_digest,
+            expected_live_acceptance_digest=LIVE_ACCEPTANCE_DIGEST,
+        )
+    assert exc_live_dig.value.reason_code == gd.REASON_INVALID_DIGEST
 
     tampered_stop = copy.deepcopy(delivery)
     tampered_stop["deployment_profiles"]["three_repo_enforced"][

@@ -283,6 +283,12 @@ _DELIVERY_THREE_REPO_PROFILE_KEYS = frozenset(
         "requires_signoffs",
     }
 )
+_DELIVERY_THREE_REPO_PROFILE_OPTIONAL_KEYS = frozenset(
+    {"live_acceptance_digest", "sign_off_status"}
+)
+_THREE_REPO_SIGNOFF_KEYS = frozenset(
+    {"web_consumer", "manuscript_consumer", "release_owner"}
+)
 _GROUP_PROV_KEYS = frozenset(
     {
         "formal_group_count",
@@ -1530,6 +1536,7 @@ def validate_delivery_pack_deployment_profiles(
     path: str = "delivery.deployment_profiles",
     forbidden: frozenset[str] = _FORBIDDEN_PRIVATE_FIELDS,
     expected_empirical_probe_digest: str | None = None,
+    expected_live_acceptance_digest: str | None = None,
 ) -> dict[str, Any]:
     """Validate the dual-profile ``deployment_profiles`` contract block."""
     _reject_forbidden_fields(delivery_doc, path, forbidden)
@@ -1608,22 +1615,51 @@ def validate_delivery_pack_deployment_profiles(
 
     tr_cfg = profiles.get("three_repo_enforced")
     tpath = f"{path}.three_repo_enforced"
-    if (
-        not isinstance(tr_cfg, Mapping)
-        or set(tr_cfg) != _DELIVERY_THREE_REPO_PROFILE_KEYS
+    if not isinstance(tr_cfg, Mapping):
+        _fail(
+            REASON_INVALID_FORMAT,
+            tpath,
+            "invalid three_repo_enforced keys",
+        )
+    tr_keys = set(tr_cfg)
+    if not _DELIVERY_THREE_REPO_PROFILE_KEYS.issubset(
+        tr_keys
+    ) or not tr_keys.issubset(
+        _DELIVERY_THREE_REPO_PROFILE_KEYS
+        | _DELIVERY_THREE_REPO_PROFILE_OPTIONAL_KEYS
     ):
         _fail(
             REASON_INVALID_FORMAT,
             tpath,
             "invalid three_repo_enforced keys",
         )
-    signoffs = delivery_doc.get("sign_off_status")
-    if not isinstance(signoffs, Mapping):
+    top_signoffs = delivery_doc.get("sign_off_status")
+    if not isinstance(top_signoffs, Mapping):
         _fail(
             REASON_INVALID_FORMAT,
             "delivery.sign_off_status",
             "expected sign_off_status mapping",
         )
+    if full_rel and top_signoffs.get("release_owner") != "signed":
+        _fail(
+            REASON_RELEASE_FENCE,
+            f"{fpath}.full_hard_isolated_release_allowed",
+            "full_hard_isolated_release_allowed=True requires top-level "
+            "release_owner='signed'",
+        )
+    if "sign_off_status" in tr_cfg:
+        tr_signoffs = tr_cfg["sign_off_status"]
+        if (
+            not isinstance(tr_signoffs, Mapping)
+            or set(tr_signoffs) != _THREE_REPO_SIGNOFF_KEYS
+        ):
+            _fail(
+                REASON_INVALID_FORMAT,
+                f"{tpath}.sign_off_status",
+                "invalid three_repo_enforced sign_off_status keys",
+            )
+    else:
+        tr_signoffs = top_signoffs
     validate_release_fence(
         {
             "deployment_profile": DEPLOYMENT_PROFILE_THREE_REPO_ENFORCED,
@@ -1637,9 +1673,11 @@ def validate_delivery_pack_deployment_profiles(
             "residual_risks_acknowledged": tr_cfg[
                 "residual_risks_acknowledged"
             ],
-            "web_consumer_signoff": signoffs.get("web_consumer"),
-            "manuscript_consumer_signoff": signoffs.get("manuscript_consumer"),
-            "release_owner_signoff": signoffs.get("release_owner"),
+            "web_consumer_signoff": tr_signoffs.get("web_consumer"),
+            "manuscript_consumer_signoff": tr_signoffs.get(
+                "manuscript_consumer"
+            ),
+            "release_owner_signoff": tr_signoffs.get("release_owner"),
             "full_hard_isolated_release_allowed": tr_cfg[
                 "full_hard_isolated_release_allowed"
             ],
@@ -1649,6 +1687,33 @@ def validate_delivery_pack_deployment_profiles(
         forbidden=forbidden,
         expected_empirical_probe_digest=expected_empirical_probe_digest,
     )
+    live_digest: str | None = None
+    if "live_acceptance_digest" in tr_cfg:
+        live_digest = _require_hex64(
+            tr_cfg["live_acceptance_digest"],
+            f"{tpath}.live_acceptance_digest",
+        )
+    if expected_live_acceptance_digest is not None:
+        pinned_live = _require_hex64(
+            expected_live_acceptance_digest,
+            "expected_live_acceptance_digest",
+        )
+        if live_digest != pinned_live:
+            _fail(
+                REASON_INVALID_DIGEST,
+                f"{tpath}.live_acceptance_digest",
+                "live_acceptance_digest does not match expected digest",
+            )
+    if (
+        tr_cfg["three_repo_release_allowed"]
+        or tr_cfg["a20_three_repo_delivery_status"] == "verified"
+    ) and live_digest is None:
+        _fail(
+            REASON_RELEASE_FENCE,
+            f"{tpath}.live_acceptance_digest",
+            "verified/released three_repo_enforced profile requires "
+            "64-hex live_acceptance_digest",
+        )
     if tr_cfg["continuation_strategy"] != "fresh_start_artifact_seeded":
         _fail(
             REASON_INVALID_FORMAT,
