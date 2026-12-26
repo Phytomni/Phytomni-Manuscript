@@ -28,9 +28,9 @@ PACK = (
     / "v1"
 )
 LOCK_PATH = PACK.parent / "v1.lock.json"
-EXPECTED_BOT_SHA = "64d70e03808ee2e2666337cbd6fe3b8d1647efa0"
+EXPECTED_BOT_SHA = "356abc903b112835746f3b1d76b172eda11bc482"
 EXPECTED_MANIFEST_SHA256 = (
-    "08463121fb3f4542856463bd22464dfd207271f11f6f31404bb59c14b843be33"
+    "77d0d03bb08fe50ac46bd173ebd66bbd7dc226d2e69105cef4c2aec822021998"
 )
 
 
@@ -233,6 +233,7 @@ def test_genome_delivery_modules_have_zero_bot_runtime_imports() -> None:
         "scripts/genome_delivery_contract.py",
         "scripts/audit_common.py",
         "scripts/vendor_contract.py",
+        "tests/test_contract_vendor.py",
         "tests/test_genome_delivery_contract.py",
     ):
         tree = ast.parse((REPO_ROOT / rel).read_text(encoding="utf-8"))
@@ -1110,3 +1111,620 @@ def test_r5_r6_negative_tampering_conflation_and_forbidden_fields(
         with pytest.raises(gd.GenomeDeliveryContractError) as exc_priv:
             gd.validate_r5_r6_cross_cases(leaked, forbidden=forbidden)
         assert exc_priv.value.reason_code == gd.REASON_PRIVATE_FIELD
+
+
+EMPIRICAL_PROBE_DIGEST = (
+    "06930f267f56d5afd1717dae5a22ea0eae246f71ad56414cd00a9a60036c5c06"
+)
+
+
+def _signed_three_repo_fence() -> dict[str, Any]:
+    return {
+        "deployment_profile": gd.DEPLOYMENT_PROFILE_THREE_REPO_ENFORCED,
+        "a20_hard_isolation_status": "unverified",
+        "a20_three_repo_delivery_status": "verified",
+        "platform_enforcement": gd.PLATFORM_ENFORCEMENT_EMPIRICAL_PARTIAL,
+        "empirical_probe_digest": EMPIRICAL_PROBE_DIGEST,
+        "residual_risks": list(gd.DEFAULT_THREE_REPO_RESIDUAL_RISKS),
+        "residual_risks_acknowledged": True,
+        "web_consumer_signoff": "signed",
+        "manuscript_consumer_signoff": "signed",
+        "release_owner_signoff": "signed",
+        "full_hard_isolated_release_allowed": False,
+        "three_repo_release_allowed": True,
+    }
+
+
+def test_release_fence_full_hard_isolated_explicit_and_cross_guards() -> None:
+    explicit_default = gd.build_release_fence(
+        deployment_profile=gd.DEPLOYMENT_PROFILE_FULL_HARD_ISOLATED
+    )
+    assert explicit_default == {
+        "deployment_profile": gd.DEPLOYMENT_PROFILE_FULL_HARD_ISOLATED,
+        "a20_status": "unverified",
+        "platform_enforcement": "unverified",
+        "release_owner_signoff": "pending_signoff",
+        "release_allowed": False,
+    }
+
+    explicit_released = gd.build_release_fence(
+        deployment_profile=gd.DEPLOYMENT_PROFILE_FULL_HARD_ISOLATED,
+        a20_status="verified",
+        platform_enforcement="verified",
+        release_owner_signoff="signed",
+        release_allowed=True,
+    )
+    assert explicit_released["release_allowed"] is True
+    assert (
+        explicit_released["deployment_profile"]
+        == gd.DEPLOYMENT_PROFILE_FULL_HARD_ISOLATED
+    )
+
+    # Partial empirical probing can never satisfy full_hard_isolated.
+    for partial_fence in (
+        {
+            "a20_status": "verified",
+            "platform_enforcement": gd.PLATFORM_ENFORCEMENT_EMPIRICAL_PARTIAL,
+            "release_owner_signoff": "signed",
+            "release_allowed": True,
+        },
+        {
+            "deployment_profile": gd.DEPLOYMENT_PROFILE_FULL_HARD_ISOLATED,
+            "a20_status": "unverified",
+            "platform_enforcement": gd.PLATFORM_ENFORCEMENT_EMPIRICAL_PARTIAL,
+            "release_owner_signoff": "pending_signoff",
+            "release_allowed": False,
+        },
+    ):
+        with pytest.raises(gd.GenomeDeliveryContractError) as exc_partial:
+            gd.validate_release_fence(partial_fence)
+        assert exc_partial.value.reason_code == gd.REASON_RELEASE_FENCE
+        assert (
+            exc_partial.value.field_path
+            == "release_fence.platform_enforcement"
+        )
+
+    # Pinning empirical probe digest against full_hard_isolated fails closed.
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_pin:
+        gd.validate_release_fence(
+            explicit_default,
+            expected_empirical_probe_digest=EMPIRICAL_PROBE_DIGEST,
+        )
+    assert exc_pin.value.reason_code == gd.REASON_RELEASE_FENCE
+
+    # Unsupported deployment_profile values fail closed.
+    for bad_profile in ("legacy", "", "partial", None, 123, True):
+        with pytest.raises(gd.GenomeDeliveryContractError) as exc_prof:
+            gd.validate_release_fence(
+                {**explicit_default, "deployment_profile": bad_profile}
+            )
+        assert exc_prof.value.reason_code == gd.REASON_INVALID_FORMAT
+        assert (
+            exc_prof.value.field_path == "release_fence.deployment_profile"
+        )
+
+    # Mixing three_repo_enforced keys into full_hard_isolated fails closed.
+    mixed = {
+        **explicit_default,
+        "empirical_probe_digest": EMPIRICAL_PROBE_DIGEST,
+    }
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_mixed:
+        gd.validate_release_fence(mixed)
+    assert exc_mixed.value.reason_code == gd.REASON_INVALID_FORMAT
+
+
+def test_release_fence_three_repo_enforced_positive_and_sidecar_roundtrip(
+    tmp_path: Path,
+) -> None:
+    lock = gd.verify_vendored_pack(PACK, LOCK_PATH)
+    freeze = _sample_freeze_digest()
+    out_hex = "b" * 64
+
+    # Conservative default three_repo_enforced fence from file path input.
+    probe_file = tmp_path / "private_probe" / "probe_report.json"
+    probe_file.parent.mkdir(parents=True)
+    probe_file.write_bytes(b'{"empirical": true}\n')
+    probe_sha = hashlib.sha256(b'{"empirical": true}\n').hexdigest()
+
+    default_three_repo = gd.build_three_repo_release_fence(
+        empirical_probe_digest=probe_file
+    )
+    assert default_three_repo == {
+        "deployment_profile": gd.DEPLOYMENT_PROFILE_THREE_REPO_ENFORCED,
+        "a20_hard_isolation_status": "unverified",
+        "a20_three_repo_delivery_status": "unverified",
+        "platform_enforcement": gd.PLATFORM_ENFORCEMENT_EMPIRICAL_PARTIAL,
+        "empirical_probe_digest": probe_sha,
+        "residual_risks": list(gd.DEFAULT_THREE_REPO_RESIDUAL_RISKS),
+        "residual_risks_acknowledged": False,
+        "web_consumer_signoff": "pending_signoff",
+        "manuscript_consumer_signoff": "pending_signoff",
+        "release_owner_signoff": "pending_signoff",
+        "full_hard_isolated_release_allowed": False,
+        "three_repo_release_allowed": False,
+    }
+
+    # Symlink probe input fails closed.
+    probe_link = tmp_path / "probe_link.json"
+    probe_link.symlink_to(probe_file)
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_link:
+        gd.build_three_repo_release_fence(empirical_probe_digest=probe_link)
+    assert exc_link.value.reason_code == gd.REASON_INVALID_FORMAT
+
+    # Fully signed three_repo_enforced fence permits three_repo_release_allowed
+    # while preserving a20_hard_isolation_status='unverified' and
+    # full_hard_isolated_release_allowed=False.
+    released = gd.build_three_repo_release_fence(
+        empirical_probe_digest=EMPIRICAL_PROBE_DIGEST,
+        a20_three_repo_delivery_status="verified",
+        residual_risks=list(gd.REQUIRED_THREE_REPO_RESIDUAL_RISKS),
+        residual_risks_acknowledged=True,
+        web_consumer_signoff="signed",
+        manuscript_consumer_signoff="signed",
+        release_owner_signoff="signed",
+        three_repo_release_allowed=True,
+        expected_empirical_probe_digest=EMPIRICAL_PROBE_DIGEST,
+    )
+    assert released["a20_hard_isolation_status"] == "unverified"
+    assert released["full_hard_isolated_release_allowed"] is False
+    assert released["three_repo_release_allowed"] is True
+
+    # Conservative hold with all gates signed also validates cleanly.
+    held = gd.build_three_repo_release_fence(
+        empirical_probe_digest=EMPIRICAL_PROBE_DIGEST,
+        a20_three_repo_delivery_status="verified",
+        residual_risks_acknowledged=True,
+        web_consumer_signoff="signed",
+        manuscript_consumer_signoff="signed",
+        release_owner_signoff="signed",
+        three_repo_release_allowed=False,
+    )
+    assert held["three_repo_release_allowed"] is False
+
+    # Write and read back provenance sidecar with three_repo_enforced fence.
+    sidecar_path = tmp_path / "three-repo-provenance.json"
+    gd.write_delivery_provenance_sidecar(
+        sidecar_path,
+        _sample_v2_views(),
+        source_sha256={"src": out_hex},
+        outputs={"summary.tsv": out_hex},
+        candidate_freeze_digest=freeze,
+        release_fence=released,
+        expected_lock=lock,
+        expected_empirical_probe_digest=EMPIRICAL_PROBE_DIGEST,
+    )
+    raw_text = sidecar_path.read_text(encoding="utf-8")
+    assert str(tmp_path) not in raw_text
+
+    loaded = gd.load_and_validate_delivery_provenance_sidecar(
+        sidecar_path,
+        expected_lock=lock,
+        expected_empirical_probe_digest=EMPIRICAL_PROBE_DIGEST,
+    )
+    assert loaded["release_fence"] == released
+
+    # Mismatched expected_empirical_probe_digest fails closed on readback.
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_mismatch:
+        gd.load_and_validate_delivery_provenance_sidecar(
+            sidecar_path,
+            expected_lock=lock,
+            expected_empirical_probe_digest="0" * 64,
+        )
+    assert exc_mismatch.value.reason_code == gd.REASON_INVALID_DIGEST
+    assert (
+        exc_mismatch.value.field_path
+        == "provenance_sidecar.release_fence.empirical_probe_digest"
+    )
+
+    # On-disk tampering to falsify hard isolation fails closed on readback.
+    tampered = json.loads(raw_text)
+    tampered["release_fence"]["a20_hard_isolation_status"] = "verified"
+    tampered_path = tmp_path / "tampered-three-repo.json"
+    tampered_path.write_text(
+        json.dumps(tampered, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_tamper:
+        gd.load_and_validate_delivery_provenance_sidecar(
+            tampered_path, expected_lock=lock
+        )
+    assert exc_tamper.value.reason_code == gd.REASON_RELEASE_FENCE
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected_reason", "expected_field"),
+    [
+        # Anti-falsification: hard isolation cannot be verified or failed.
+        (
+            {
+                "a20_hard_isolation_status": "verified",
+                "three_repo_release_allowed": False,
+            },
+            gd.REASON_RELEASE_FENCE,
+            "release_fence.a20_hard_isolation_status",
+        ),
+        (
+            {
+                "a20_hard_isolation_status": "failed",
+                "three_repo_release_allowed": False,
+            },
+            gd.REASON_RELEASE_FENCE,
+            "release_fence.a20_hard_isolation_status",
+        ),
+        (
+            {"a20_hard_isolation_status": "verified"},
+            gd.REASON_RELEASE_FENCE,
+            "release_fence.a20_hard_isolation_status",
+        ),
+        # Anti-falsification: full_hard_isolated_release_allowed never True.
+        (
+            {
+                "full_hard_isolated_release_allowed": True,
+                "three_repo_release_allowed": False,
+            },
+            gd.REASON_RELEASE_FENCE,
+            "release_fence.full_hard_isolated_release_allowed",
+        ),
+        (
+            {"full_hard_isolated_release_allowed": True},
+            gd.REASON_RELEASE_FENCE,
+            "release_fence.full_hard_isolated_release_allowed",
+        ),
+        # Anti-falsification: platform_enforcement must be partial empirical.
+        (
+            {
+                "platform_enforcement": "verified",
+                "three_repo_release_allowed": False,
+            },
+            gd.REASON_RELEASE_FENCE,
+            "release_fence.platform_enforcement",
+        ),
+        (
+            {
+                "platform_enforcement": "unverified",
+                "three_repo_release_allowed": False,
+            },
+            gd.REASON_RELEASE_FENCE,
+            "release_fence.platform_enforcement",
+        ),
+        (
+            {
+                "platform_enforcement": "failed",
+                "three_repo_release_allowed": False,
+            },
+            gd.REASON_RELEASE_FENCE,
+            "release_fence.platform_enforcement",
+        ),
+        # Mandatory residual_risks entries cannot be omitted.
+        (
+            {"residual_risks": [], "three_repo_release_allowed": False},
+            gd.REASON_RELEASE_FENCE,
+            "release_fence.residual_risks",
+        ),
+        (
+            {
+                "residual_risks": ["logical_subdir_shared_pvc"],
+                "three_repo_release_allowed": False,
+            },
+            gd.REASON_RELEASE_FENCE,
+            "release_fence.residual_risks",
+        ),
+        (
+            {
+                "residual_risks": ["unsupported_frozen_ga_load_round"],
+                "three_repo_release_allowed": False,
+            },
+            gd.REASON_RELEASE_FENCE,
+            "release_fence.residual_risks",
+        ),
+        (
+            {
+                "residual_risks": [
+                    "platform_backfill_10s_window",
+                    "pfs_no_worm",
+                ],
+                "three_repo_release_allowed": False,
+            },
+            gd.REASON_RELEASE_FENCE,
+            "release_fence.residual_risks",
+        ),
+        # Every single release gate blocks three_repo_release_allowed=True.
+        (
+            {"a20_three_repo_delivery_status": "unverified"},
+            gd.REASON_RELEASE_FENCE,
+            "release_fence.three_repo_release_allowed",
+        ),
+        (
+            {"residual_risks_acknowledged": False},
+            gd.REASON_RELEASE_FENCE,
+            "release_fence.three_repo_release_allowed",
+        ),
+        (
+            {"web_consumer_signoff": "pending_signoff"},
+            gd.REASON_RELEASE_FENCE,
+            "release_fence.three_repo_release_allowed",
+        ),
+        (
+            {"web_consumer_signoff": "rejected"},
+            gd.REASON_RELEASE_FENCE,
+            "release_fence.three_repo_release_allowed",
+        ),
+        (
+            {"manuscript_consumer_signoff": "pending_signoff"},
+            gd.REASON_RELEASE_FENCE,
+            "release_fence.three_repo_release_allowed",
+        ),
+        (
+            {"manuscript_consumer_signoff": "rejected"},
+            gd.REASON_RELEASE_FENCE,
+            "release_fence.three_repo_release_allowed",
+        ),
+        (
+            {"release_owner_signoff": "pending_signoff"},
+            gd.REASON_RELEASE_FENCE,
+            "release_fence.three_repo_release_allowed",
+        ),
+        (
+            {"release_owner_signoff": "rejected"},
+            gd.REASON_RELEASE_FENCE,
+            "release_fence.three_repo_release_allowed",
+        ),
+    ],
+)
+def test_release_fence_three_repo_anti_falsification_and_gate_matrix(
+    tmp_path: Path,
+    overrides: dict[str, Any],
+    expected_reason: str,
+    expected_field: str,
+) -> None:
+    fence = {**_signed_three_repo_fence(), **overrides}
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc:
+        gd.validate_release_fence(fence)
+    assert exc.value.reason_code == expected_reason
+    assert exc.value.field_path == expected_field
+
+    # Sidecar write fails closed before creating any file on disk.
+    out_path = tmp_path / "blocked-three-repo-sidecar.json"
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_write:
+        gd.write_delivery_provenance_sidecar(
+            out_path,
+            _sample_v2_views(),
+            source_sha256={"src": "a" * 64},
+            outputs={"out": "b" * 64},
+            candidate_freeze_digest=_sample_freeze_digest(),
+            release_fence=fence,
+        )
+    assert exc_write.value.reason_code == expected_reason
+    assert not out_path.exists()
+
+
+@pytest.mark.parametrize(
+    "bad_digest",
+    [
+        "A" * 64,
+        "a" * 40,
+        "a" * 63,
+        "a" * 65,
+        "g" * 64,
+        ("a" * 64) + "\n",
+        "",
+        None,
+        True,
+        123,
+    ],
+)
+def test_release_fence_three_repo_rejects_malformed_probe_digest(
+    bad_digest: Any,
+) -> None:
+    fence = {
+        **_signed_three_repo_fence(),
+        "empirical_probe_digest": bad_digest,
+        "three_repo_release_allowed": False,
+    }
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc:
+        gd.validate_release_fence(fence)
+    assert exc.value.reason_code == gd.REASON_INVALID_DIGEST
+    assert exc.value.field_path == "release_fence.empirical_probe_digest"
+
+
+def test_release_fence_three_repo_malformed_and_25_private_keys() -> None:
+    delivery = _read_json("delivery.json")
+    forbidden_keys = delivery["forbidden_public_schema_fields"]
+    assert len(forbidden_keys) == 25
+
+    base = _signed_three_repo_fence()
+    base["three_repo_release_allowed"] = False
+
+    for bad_fence in (
+        {**base, "a20_hard_isolation_status": "unknown"},
+        {**base, "a20_three_repo_delivery_status": "failed"},
+        {**base, "a20_three_repo_delivery_status": "approved"},
+        {**base, "platform_enforcement": "partial"},
+        {**base, "residual_risks": "logical_subdir_shared_pvc"},
+        {
+            **base,
+            "residual_risks": [
+                "logical_subdir_shared_pvc",
+                "logical_subdir_shared_pvc",
+                "unsupported_frozen_ga_load_round",
+            ],
+        },
+        {
+            **base,
+            "residual_risks": [
+                " logical_subdir_shared_pvc ",
+                "unsupported_frozen_ga_load_round",
+            ],
+        },
+        {**base, "residual_risks": ["logical_subdir_shared_pvc", 123]},
+        {**base, "residual_risks_acknowledged": 1},
+        {**base, "web_consumer_signoff": "approved"},
+        {**base, "manuscript_consumer_signoff": ""},
+        {**base, "release_owner_signoff": "verified"},
+        {**base, "full_hard_isolated_release_allowed": 0},
+        {**base, "three_repo_release_allowed": 0},
+        {**base, "release_allowed": False},
+        {**base, "a20_status": "unverified"},
+        {k: v for k, v in base.items() if k != "empirical_probe_digest"},
+    ):
+        with pytest.raises(gd.GenomeDeliveryContractError) as exc:
+            gd.validate_release_fence(bad_fence)
+        assert exc.value.reason_code == gd.REASON_INVALID_FORMAT
+
+    # All 25 forbidden private keys fail closed recursively in release_fence
+    # and in a full provenance sidecar using three_repo_enforced.
+    sidecar_base = gd.build_delivery_provenance_sidecar(
+        _sample_v2_views(),
+        source_sha256={"src": "a" * 64},
+        outputs={"out": "b" * 64},
+        candidate_freeze_digest=_sample_freeze_digest(),
+        release_fence=_signed_three_repo_fence(),
+    )
+    for idx, key in enumerate(forbidden_keys):
+        leaked_fence = copy.deepcopy(base)
+        if idx % 2 == 0:
+            leaked_fence[key] = "redacted"
+        else:
+            leaked_fence["residual_risks"].append({key: "redacted"})
+        with pytest.raises(gd.GenomeDeliveryContractError) as exc_fence:
+            gd.validate_release_fence(leaked_fence)
+        assert exc_fence.value.reason_code == gd.REASON_PRIVATE_FIELD
+
+        leaked_sidecar = copy.deepcopy(sidecar_base)
+        leaked_sidecar["release_fence"][key] = "redacted"
+        with pytest.raises(gd.GenomeDeliveryContractError) as exc_sidecar:
+            gd.validate_delivery_provenance_sidecar(leaked_sidecar)
+        assert exc_sidecar.value.reason_code == gd.REASON_PRIVATE_FIELD
+
+
+def test_v2_delivery_view_optional_deployment_profile_and_residual_risks() -> (
+    None
+):
+    partial = _read_json("fixtures/partial_formal_with_late_supplement.json")
+    annotated = copy.deepcopy(partial)
+    annotated["deployment_profile"] = gd.DEPLOYMENT_PROFILE_THREE_REPO_ENFORCED
+    annotated["residual_risks"] = list(gd.DEFAULT_THREE_REPO_RESIDUAL_RISKS)
+    validated = gd.validate_delivery_view(annotated)
+    assert (
+        validated["deployment_profile"]
+        == gd.DEPLOYMENT_PROFILE_THREE_REPO_ENFORCED
+    )
+    assert validated["residual_risks"] == list(
+        gd.DEFAULT_THREE_REPO_RESIDUAL_RISKS
+    )
+
+    bad_profile = copy.deepcopy(partial)
+    bad_profile["deployment_profile"] = "legacy"
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_prof:
+        gd.validate_delivery_view(bad_profile)
+    assert exc_prof.value.reason_code == gd.REASON_INVALID_FORMAT
+
+    bad_risks = copy.deepcopy(partial)
+    bad_risks["residual_risks"] = ["dup", "dup"]
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_dup:
+        gd.validate_delivery_view(bad_risks)
+    assert exc_dup.value.reason_code == gd.REASON_INVALID_FORMAT
+
+    bad_extra = copy.deepcopy(partial)
+    bad_extra["unexpected_key"] = True
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_extra:
+        gd.validate_delivery_view(bad_extra)
+    assert exc_extra.value.reason_code == gd.REASON_INVALID_FORMAT
+
+    outsider = _read_json("fixtures/outsider_denied.json")
+    outsider_leaked = copy.deepcopy(outsider)
+    outsider_leaked["deployment_profile"] = (
+        gd.DEPLOYMENT_PROFILE_THREE_REPO_ENFORCED
+    )
+    outsider_leaked["residual_risks"] = ["logical_subdir_shared_pvc"]
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_out:
+        gd.validate_delivery_view(outsider_leaked)
+    assert exc_out.value.reason_code == gd.REASON_CONFLATION
+
+
+def test_vendored_delivery_json_deployment_profiles_contract() -> None:
+    delivery = _read_json("delivery.json")
+    profiles = gd.validate_delivery_pack_deployment_profiles(
+        delivery,
+        expected_empirical_probe_digest=EMPIRICAL_PROBE_DIGEST,
+    )
+    assert profiles["default_profile"] == "legacy"
+    assert profiles["supported_profiles"] == [
+        "legacy",
+        "three_repo_enforced",
+        "full_hard_isolated",
+    ]
+    full_cfg = profiles["full_hard_isolated"]
+    assert full_cfg["a20_hard_isolation_status"] == "unverified"
+    assert full_cfg["platform_enforcement"] == "unverified"
+    assert full_cfg["full_hard_isolated_release_allowed"] is False
+
+    tr_cfg = profiles["three_repo_enforced"]
+    assert tr_cfg["a20_hard_isolation_status"] == "unverified"
+    assert tr_cfg["a20_three_repo_delivery_status"] == "unverified"
+    assert tr_cfg["full_hard_isolated_release_allowed"] is False
+    assert tr_cfg["three_repo_release_allowed"] is False
+    assert (
+        tr_cfg["platform_enforcement"]
+        == gd.PLATFORM_ENFORCEMENT_EMPIRICAL_PARTIAL
+    )
+    assert tr_cfg["empirical_probe_digest"] == EMPIRICAL_PROBE_DIGEST
+    assert tr_cfg["continuation_strategy"] == "fresh_start_artifact_seeded"
+    assert tr_cfg["analysis_time_unit"] == "minutes"
+    assert tr_cfg["stop_reserve_seconds_min"] == 60
+    assert tr_cfg["residual_risks_acknowledged"] is False
+    assert tr_cfg["residual_risks"] == list(
+        gd.DEFAULT_THREE_REPO_RESIDUAL_RISKS
+    )
+
+    # Anti-falsification tampering checks on vendored deployment_profiles.
+    tampered_hard = copy.deepcopy(delivery)
+    tampered_hard["deployment_profiles"]["three_repo_enforced"][
+        "a20_hard_isolation_status"
+    ] = "verified"
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_hard:
+        gd.validate_delivery_pack_deployment_profiles(tampered_hard)
+    assert exc_hard.value.reason_code == gd.REASON_RELEASE_FENCE
+
+    tampered_full_rel = copy.deepcopy(delivery)
+    tampered_full_rel["deployment_profiles"]["three_repo_enforced"][
+        "full_hard_isolated_release_allowed"
+    ] = True
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_full:
+        gd.validate_delivery_pack_deployment_profiles(tampered_full_rel)
+    assert exc_full.value.reason_code == gd.REASON_RELEASE_FENCE
+
+    tampered_tr_rel = copy.deepcopy(delivery)
+    tampered_tr_rel["deployment_profiles"]["three_repo_enforced"][
+        "three_repo_release_allowed"
+    ] = True
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_tr:
+        gd.validate_delivery_pack_deployment_profiles(tampered_tr_rel)
+    assert exc_tr.value.reason_code == gd.REASON_RELEASE_FENCE
+
+    tampered_digest = copy.deepcopy(delivery)
+    tampered_digest["deployment_profiles"]["three_repo_enforced"][
+        "empirical_probe_digest"
+    ] = "0" * 64
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_dig:
+        gd.validate_delivery_pack_deployment_profiles(
+            tampered_digest,
+            expected_empirical_probe_digest=EMPIRICAL_PROBE_DIGEST,
+        )
+    assert exc_dig.value.reason_code == gd.REASON_INVALID_DIGEST
+
+    tampered_stop = copy.deepcopy(delivery)
+    tampered_stop["deployment_profiles"]["three_repo_enforced"][
+        "stop_reserve_seconds_min"
+    ] = 30
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_stop:
+        gd.validate_delivery_pack_deployment_profiles(tampered_stop)
+    assert exc_stop.value.reason_code == gd.REASON_RELEASE_FENCE
+
+    tampered_priv = copy.deepcopy(delivery)
+    tampered_priv["deployment_profiles"]["three_repo_enforced"][
+        "owner_secret"
+    ] = "redacted"
+    with pytest.raises(gd.GenomeDeliveryContractError) as exc_priv:
+        gd.validate_delivery_pack_deployment_profiles(tampered_priv)
+    assert exc_priv.value.reason_code == gd.REASON_PRIVATE_FIELD

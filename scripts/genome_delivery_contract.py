@@ -59,6 +59,28 @@ REASON_RELEASE_FENCE = "release_fence_violation"
 
 VERIFICATION_STATUSES = frozenset({"verified", "unverified", "failed"})
 SIGNOFF_STATUSES = frozenset({"signed", "pending_signoff", "rejected"})
+DEPLOYMENT_PROFILE_FULL_HARD_ISOLATED = "full_hard_isolated"
+DEPLOYMENT_PROFILE_THREE_REPO_ENFORCED = "three_repo_enforced"
+DEPLOYMENT_PROFILES = frozenset(
+    {
+        DEPLOYMENT_PROFILE_FULL_HARD_ISOLATED,
+        DEPLOYMENT_PROFILE_THREE_REPO_ENFORCED,
+    }
+)
+PLATFORM_ENFORCEMENT_EMPIRICAL_PARTIAL = "empirically_probed_partial"
+THREE_REPO_DELIVERY_STATUSES = frozenset({"unverified", "verified"})
+REQUIRED_THREE_REPO_RESIDUAL_RISKS = (
+    "logical_subdir_shared_pvc",
+    "unsupported_frozen_ga_load_round",
+)
+DEFAULT_THREE_REPO_RESIDUAL_RISKS = (
+    "logical_subdir_shared_pvc",
+    "unsupported_frozen_ga_load_round",
+    "platform_backfill_10s_window",
+    "pfs_no_worm",
+)
+_MAX_RESIDUAL_RISKS = 64
+_MAX_RESIDUAL_RISK_LEN = 256
 
 _HEX40_RE = re.compile(r"\A[0-9a-f]{40}\Z")
 _HEX64_RE = re.compile(r"\A[0-9a-f]{64}\Z")
@@ -147,6 +169,7 @@ _V2_REQUIRED_KEYS = frozenset(
         "rejection_reasons",
     }
 )
+_V2_OPTIONAL_KEYS = frozenset({"deployment_profile", "residual_risks"})
 _LEGACY_REQUIRED_KEYS = frozenset(
     {
         "contract_version",
@@ -207,6 +230,57 @@ _RELEASE_FENCE_KEYS = frozenset(
         "platform_enforcement",
         "release_owner_signoff",
         "release_allowed",
+    }
+)
+_FULL_HARD_ISOLATED_FENCE_KEYS = _RELEASE_FENCE_KEYS | frozenset(
+    {"deployment_profile"}
+)
+_THREE_REPO_RELEASE_FENCE_KEYS = frozenset(
+    {
+        "deployment_profile",
+        "a20_hard_isolation_status",
+        "a20_three_repo_delivery_status",
+        "platform_enforcement",
+        "empirical_probe_digest",
+        "residual_risks",
+        "residual_risks_acknowledged",
+        "web_consumer_signoff",
+        "manuscript_consumer_signoff",
+        "release_owner_signoff",
+        "full_hard_isolated_release_allowed",
+        "three_repo_release_allowed",
+    }
+)
+_DELIVERY_PROFILES_TOP_KEYS = frozenset(
+    {
+        "default_profile",
+        "supported_profiles",
+        "full_hard_isolated",
+        "three_repo_enforced",
+    }
+)
+_DELIVERY_FULL_PROFILE_KEYS = frozenset(
+    {
+        "a20_hard_isolation_status",
+        "platform_enforcement",
+        "full_hard_isolated_release_allowed",
+        "requires_signoffs",
+    }
+)
+_DELIVERY_THREE_REPO_PROFILE_KEYS = frozenset(
+    {
+        "a20_hard_isolation_status",
+        "a20_three_repo_delivery_status",
+        "full_hard_isolated_release_allowed",
+        "three_repo_release_allowed",
+        "platform_enforcement",
+        "empirical_probe_digest",
+        "continuation_strategy",
+        "analysis_time_unit",
+        "stop_reserve_seconds_min",
+        "residual_risks_acknowledged",
+        "residual_risks",
+        "requires_signoffs",
     }
 )
 _GROUP_PROV_KEYS = frozenset(
@@ -614,8 +688,70 @@ def _validate_group(
     return group
 
 
+def _validate_residual_risks_list(
+    raw: Any,
+    path: str,
+    *,
+    require_three_repo_mandatory: bool,
+) -> list[str]:
+    if not isinstance(raw, list):
+        _fail(REASON_INVALID_FORMAT, path, "expected list[str]")
+    if len(raw) > _MAX_RESIDUAL_RISKS:
+        _fail(
+            REASON_INVALID_FORMAT,
+            path,
+            f"residual_risks exceeds max length {_MAX_RESIDUAL_RISKS}",
+        )
+    clean: list[str] = []
+    seen: set[str] = set()
+    for idx, item in enumerate(raw):
+        ipath = f"{path}[{idx}]"
+        if (
+            not isinstance(item, str)
+            or not item.strip()
+            or item != item.strip()
+            or len(item) > _MAX_RESIDUAL_RISK_LEN
+        ):
+            _fail(
+                REASON_INVALID_FORMAT,
+                ipath,
+                "expected non-empty bounded stripped str",
+            )
+        if item in seen:
+            _fail(
+                REASON_INVALID_FORMAT,
+                ipath,
+                f"duplicate residual risk {item!r}",
+            )
+        seen.add(item)
+        clean.append(item)
+    if require_three_repo_mandatory:
+        if not clean:
+            _fail(
+                REASON_RELEASE_FENCE,
+                path,
+                "residual_risks must be non-empty under three_repo_enforced",
+            )
+        missing = [
+            req
+            for req in REQUIRED_THREE_REPO_RESIDUAL_RISKS
+            if req not in seen
+        ]
+        if missing:
+            _fail(
+                REASON_RELEASE_FENCE,
+                path,
+                "three_repo_enforced residual_risks missing mandatory "
+                "entries: " + ", ".join(missing),
+            )
+    return clean
+
+
 def _validate_v2_view(payload: Mapping[str, Any], path: str) -> dict[str, Any]:
-    if set(payload) != _V2_REQUIRED_KEYS:
+    keys = set(payload)
+    if not _V2_REQUIRED_KEYS.issubset(keys) or not keys.issubset(
+        _V2_REQUIRED_KEYS | _V2_OPTIONAL_KEYS
+    ):
         _fail(REASON_INVALID_FORMAT, path, "invalid v2 delivery_view keys")
     if payload["contract_name"] != CONTRACT_NAME:
         _fail(REASON_INVALID_FORMAT, f"{path}.contract_name", "wrong name")
@@ -748,6 +884,26 @@ def _validate_v2_view(payload: Mapping[str, Any], path: str) -> dict[str, Any]:
             f"{path}.authorized",
             "unauthorized view leaked files, candidates, or privileges",
         )
+    if "deployment_profile" in payload:
+        profile = _require_str(payload, "deployment_profile", path)
+        if profile not in DEPLOYMENT_PROFILES:
+            _fail(
+                REASON_INVALID_FORMAT,
+                f"{path}.deployment_profile",
+                f"unsupported deployment_profile {profile!r}",
+            )
+    if "residual_risks" in payload:
+        risks = _validate_residual_risks_list(
+            payload["residual_risks"],
+            f"{path}.residual_risks",
+            require_three_repo_mandatory=False,
+        )
+        if not authorized and risks:
+            _fail(
+                REASON_CONFLATION,
+                f"{path}.authorized",
+                "unauthorized view leaked residual_risks",
+            )
     return dict(payload)
 
 
@@ -1043,33 +1199,85 @@ def validate_candidate_freeze_digest(
 
 def build_release_fence(
     *,
+    deployment_profile: str | None = None,
     a20_status: str = "unverified",
     platform_enforcement: str = "unverified",
     release_owner_signoff: str = "pending_signoff",
     release_allowed: bool = False,
 ) -> dict[str, Any]:
-    """Build a conservative fail-closed release fence record."""
+    """Build a conservative fail-closed full_hard_isolated release fence."""
+    fence: dict[str, Any] = {
+        "a20_status": a20_status,
+        "platform_enforcement": platform_enforcement,
+        "release_owner_signoff": release_owner_signoff,
+        "release_allowed": release_allowed,
+    }
+    if deployment_profile is not None:
+        fence["deployment_profile"] = deployment_profile
+    return validate_release_fence(fence)
+
+
+def build_three_repo_release_fence(
+    *,
+    empirical_probe_digest: str | os.PathLike[str],
+    a20_hard_isolation_status: str = "unverified",
+    a20_three_repo_delivery_status: str = "unverified",
+    platform_enforcement: str = PLATFORM_ENFORCEMENT_EMPIRICAL_PARTIAL,
+    residual_risks: list[str] | tuple[str, ...] = (
+        DEFAULT_THREE_REPO_RESIDUAL_RISKS
+    ),
+    residual_risks_acknowledged: bool = False,
+    web_consumer_signoff: str = "pending_signoff",
+    manuscript_consumer_signoff: str = "pending_signoff",
+    release_owner_signoff: str = "pending_signoff",
+    full_hard_isolated_release_allowed: bool = False,
+    three_repo_release_allowed: bool = False,
+    expected_empirical_probe_digest: str | None = None,
+) -> dict[str, Any]:
+    """Build a fail-closed three_repo_enforced release fence record."""
+    risks_list: Any = (
+        list(residual_risks)
+        if isinstance(residual_risks, tuple)
+        else residual_risks
+    )
+    resolved_probe = _resolve_sha256_input(
+        empirical_probe_digest,
+        "release_fence.empirical_probe_digest",
+    )
     return validate_release_fence(
         {
-            "a20_status": a20_status,
+            "deployment_profile": DEPLOYMENT_PROFILE_THREE_REPO_ENFORCED,
+            "a20_hard_isolation_status": a20_hard_isolation_status,
+            "a20_three_repo_delivery_status": a20_three_repo_delivery_status,
             "platform_enforcement": platform_enforcement,
+            "empirical_probe_digest": resolved_probe,
+            "residual_risks": risks_list,
+            "residual_risks_acknowledged": residual_risks_acknowledged,
+            "web_consumer_signoff": web_consumer_signoff,
+            "manuscript_consumer_signoff": manuscript_consumer_signoff,
             "release_owner_signoff": release_owner_signoff,
-            "release_allowed": release_allowed,
-        }
+            "full_hard_isolated_release_allowed": (
+                full_hard_isolated_release_allowed
+            ),
+            "three_repo_release_allowed": three_repo_release_allowed,
+        },
+        expected_empirical_probe_digest=expected_empirical_probe_digest,
     )
 
 
-def validate_release_fence(
-    fence: Any,
+def _validate_full_hard_isolated_release_fence(
+    fence: Mapping[str, Any],
     *,
-    path: str = "release_fence",
-    forbidden: frozenset[str] = _FORBIDDEN_PRIVATE_FIELDS,
+    path: str,
+    explicit_profile: bool,
+    expected_empirical_probe_digest: str | None,
 ) -> dict[str, Any]:
-    """Reject release_allowed=True unless every conservative gate is passed."""
-    _reject_forbidden_fields(fence, path, forbidden)
-    if not isinstance(fence, Mapping):
-        _fail(REASON_INVALID_FORMAT, path, "expected JSON object")
-    if set(fence) != _RELEASE_FENCE_KEYS:
+    expected_keys = (
+        _FULL_HARD_ISOLATED_FENCE_KEYS
+        if explicit_profile
+        else _RELEASE_FENCE_KEYS
+    )
+    if set(fence) != expected_keys:
         _fail(REASON_INVALID_FORMAT, path, "invalid release_fence keys")
     a20_status = _require_str(fence, "a20_status", path)
     if a20_status not in VERIFICATION_STATUSES:
@@ -1079,6 +1287,12 @@ def validate_release_fence(
             f"unsupported a20_status {a20_status!r}",
         )
     platform_enforcement = _require_str(fence, "platform_enforcement", path)
+    if platform_enforcement == PLATFORM_ENFORCEMENT_EMPIRICAL_PARTIAL:
+        _fail(
+            REASON_RELEASE_FENCE,
+            f"{path}.platform_enforcement",
+            "empirically_probed_partial cannot satisfy full_hard_isolated",
+        )
     if platform_enforcement not in VERIFICATION_STATUSES:
         _fail(
             REASON_INVALID_FORMAT,
@@ -1093,6 +1307,16 @@ def validate_release_fence(
             f"unsupported release_owner_signoff {release_owner_signoff!r}",
         )
     release_allowed = _require_bool(fence, "release_allowed", path)
+    if expected_empirical_probe_digest is not None:
+        _require_hex64(
+            expected_empirical_probe_digest,
+            "expected_empirical_probe_digest",
+        )
+        _fail(
+            REASON_RELEASE_FENCE,
+            f"{path}.deployment_profile",
+            "expected_empirical_probe_digest requires three_repo_enforced",
+        )
     blocking: list[str] = []
     if a20_status != "verified":
         blocking.append(f"a20_status={a20_status!r}")
@@ -1107,11 +1331,359 @@ def validate_release_fence(
             "release_allowed=True rejected while gates remain unsatisfied: "
             + ", ".join(blocking),
         )
-    return {
+    result: dict[str, Any] = {
         "a20_status": a20_status,
         "platform_enforcement": platform_enforcement,
         "release_owner_signoff": release_owner_signoff,
         "release_allowed": release_allowed,
+    }
+    if explicit_profile:
+        result["deployment_profile"] = DEPLOYMENT_PROFILE_FULL_HARD_ISOLATED
+    return result
+
+
+def _validate_three_repo_release_fence(
+    fence: Mapping[str, Any],
+    *,
+    path: str,
+    expected_empirical_probe_digest: str | None,
+) -> dict[str, Any]:
+    if set(fence) != _THREE_REPO_RELEASE_FENCE_KEYS:
+        _fail(
+            REASON_INVALID_FORMAT,
+            path,
+            "invalid three_repo_enforced release_fence keys",
+        )
+    a20_hard = _require_str(fence, "a20_hard_isolation_status", path)
+    if a20_hard not in VERIFICATION_STATUSES:
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.a20_hard_isolation_status",
+            f"unsupported a20_hard_isolation_status {a20_hard!r}",
+        )
+    if a20_hard != "unverified":
+        _fail(
+            REASON_RELEASE_FENCE,
+            f"{path}.a20_hard_isolation_status",
+            "three_repo_enforced requires "
+            "a20_hard_isolation_status='unverified' "
+            "(hard isolation cannot be falsified)",
+        )
+    full_allowed = _require_bool(
+        fence, "full_hard_isolated_release_allowed", path
+    )
+    if full_allowed:
+        _fail(
+            REASON_RELEASE_FENCE,
+            f"{path}.full_hard_isolated_release_allowed",
+            "full_hard_isolated_release_allowed must be False under "
+            "three_repo_enforced",
+        )
+    platform_enforcement = _require_str(fence, "platform_enforcement", path)
+    if platform_enforcement in VERIFICATION_STATUSES:
+        _fail(
+            REASON_RELEASE_FENCE,
+            f"{path}.platform_enforcement",
+            "three_repo_enforced requires "
+            f"platform_enforcement={PLATFORM_ENFORCEMENT_EMPIRICAL_PARTIAL!r},"
+            f" got {platform_enforcement!r}",
+        )
+    if platform_enforcement != PLATFORM_ENFORCEMENT_EMPIRICAL_PARTIAL:
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.platform_enforcement",
+            f"unsupported platform_enforcement {platform_enforcement!r}",
+        )
+    empirical_probe_digest = _require_hex64(
+        fence.get("empirical_probe_digest"),
+        f"{path}.empirical_probe_digest",
+    )
+    if expected_empirical_probe_digest is not None:
+        pinned_probe = _require_hex64(
+            expected_empirical_probe_digest,
+            "expected_empirical_probe_digest",
+        )
+        if empirical_probe_digest != pinned_probe:
+            _fail(
+                REASON_INVALID_DIGEST,
+                f"{path}.empirical_probe_digest",
+                "empirical_probe_digest does not match expected probe digest",
+            )
+    residual_risks = _validate_residual_risks_list(
+        fence.get("residual_risks"),
+        f"{path}.residual_risks",
+        require_three_repo_mandatory=True,
+    )
+    residual_risks_acknowledged = _require_bool(
+        fence, "residual_risks_acknowledged", path
+    )
+    a20_three_repo = _require_str(
+        fence, "a20_three_repo_delivery_status", path
+    )
+    if a20_three_repo not in THREE_REPO_DELIVERY_STATUSES:
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.a20_three_repo_delivery_status",
+            f"unsupported a20_three_repo_delivery_status {a20_three_repo!r}",
+        )
+    web_signoff = _require_str(fence, "web_consumer_signoff", path)
+    if web_signoff not in SIGNOFF_STATUSES:
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.web_consumer_signoff",
+            f"unsupported web_consumer_signoff {web_signoff!r}",
+        )
+    ms_signoff = _require_str(fence, "manuscript_consumer_signoff", path)
+    if ms_signoff not in SIGNOFF_STATUSES:
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.manuscript_consumer_signoff",
+            f"unsupported manuscript_consumer_signoff {ms_signoff!r}",
+        )
+    owner_signoff = _require_str(fence, "release_owner_signoff", path)
+    if owner_signoff not in SIGNOFF_STATUSES:
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.release_owner_signoff",
+            f"unsupported release_owner_signoff {owner_signoff!r}",
+        )
+    three_repo_allowed = _require_bool(
+        fence, "three_repo_release_allowed", path
+    )
+    blocking: list[str] = []
+    if a20_three_repo != "verified":
+        blocking.append(f"a20_three_repo_delivery_status={a20_three_repo!r}")
+    if not residual_risks_acknowledged:
+        blocking.append("residual_risks_acknowledged=False")
+    if web_signoff != "signed":
+        blocking.append(f"web_consumer_signoff={web_signoff!r}")
+    if ms_signoff != "signed":
+        blocking.append(f"manuscript_consumer_signoff={ms_signoff!r}")
+    if owner_signoff != "signed":
+        blocking.append(f"release_owner_signoff={owner_signoff!r}")
+    if three_repo_allowed and blocking:
+        _fail(
+            REASON_RELEASE_FENCE,
+            f"{path}.three_repo_release_allowed",
+            "three_repo_release_allowed=True rejected while gates remain "
+            "unsatisfied: " + ", ".join(blocking),
+        )
+    return {
+        "deployment_profile": DEPLOYMENT_PROFILE_THREE_REPO_ENFORCED,
+        "a20_hard_isolation_status": a20_hard,
+        "a20_three_repo_delivery_status": a20_three_repo,
+        "platform_enforcement": platform_enforcement,
+        "empirical_probe_digest": empirical_probe_digest,
+        "residual_risks": residual_risks,
+        "residual_risks_acknowledged": residual_risks_acknowledged,
+        "web_consumer_signoff": web_signoff,
+        "manuscript_consumer_signoff": ms_signoff,
+        "release_owner_signoff": owner_signoff,
+        "full_hard_isolated_release_allowed": full_allowed,
+        "three_repo_release_allowed": three_repo_allowed,
+    }
+
+
+def validate_release_fence(
+    fence: Any,
+    *,
+    path: str = "release_fence",
+    forbidden: frozenset[str] = _FORBIDDEN_PRIVATE_FIELDS,
+    expected_empirical_probe_digest: str | None = None,
+) -> dict[str, Any]:
+    """Validate dual-profile fail-closed release_fence invariants."""
+    _reject_forbidden_fields(fence, path, forbidden)
+    if not isinstance(fence, Mapping):
+        _fail(REASON_INVALID_FORMAT, path, "expected JSON object")
+    if "deployment_profile" not in fence:
+        return _validate_full_hard_isolated_release_fence(
+            fence,
+            path=path,
+            explicit_profile=False,
+            expected_empirical_probe_digest=expected_empirical_probe_digest,
+        )
+    profile = _require_str(fence, "deployment_profile", path)
+    if profile == DEPLOYMENT_PROFILE_FULL_HARD_ISOLATED:
+        return _validate_full_hard_isolated_release_fence(
+            fence,
+            path=path,
+            explicit_profile=True,
+            expected_empirical_probe_digest=expected_empirical_probe_digest,
+        )
+    if profile == DEPLOYMENT_PROFILE_THREE_REPO_ENFORCED:
+        return _validate_three_repo_release_fence(
+            fence,
+            path=path,
+            expected_empirical_probe_digest=expected_empirical_probe_digest,
+        )
+    _fail(
+        REASON_INVALID_FORMAT,
+        f"{path}.deployment_profile",
+        f"unsupported deployment_profile {profile!r}",
+    )
+    return {}  # pragma: no cover
+
+
+def validate_delivery_pack_deployment_profiles(
+    delivery_doc: Any,
+    *,
+    path: str = "delivery.deployment_profiles",
+    forbidden: frozenset[str] = _FORBIDDEN_PRIVATE_FIELDS,
+    expected_empirical_probe_digest: str | None = None,
+) -> dict[str, Any]:
+    """Validate the dual-profile ``deployment_profiles`` contract block."""
+    _reject_forbidden_fields(delivery_doc, path, forbidden)
+    if not isinstance(delivery_doc, Mapping):
+        _fail(REASON_INVALID_FORMAT, path, "expected delivery.json object")
+    profiles = delivery_doc.get("deployment_profiles")
+    if (
+        not isinstance(profiles, Mapping)
+        or set(profiles) != _DELIVERY_PROFILES_TOP_KEYS
+    ):
+        _fail(REASON_INVALID_FORMAT, path, "invalid deployment_profiles keys")
+    if profiles["default_profile"] != "legacy":
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.default_profile",
+            "default_profile must remain 'legacy'",
+        )
+    supported = profiles.get("supported_profiles")
+    if supported != [
+        "legacy",
+        DEPLOYMENT_PROFILE_THREE_REPO_ENFORCED,
+        DEPLOYMENT_PROFILE_FULL_HARD_ISOLATED,
+    ]:
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{path}.supported_profiles",
+            "unexpected supported_profiles sequence",
+        )
+
+    full_cfg = profiles.get("full_hard_isolated")
+    fpath = f"{path}.full_hard_isolated"
+    if (
+        not isinstance(full_cfg, Mapping)
+        or set(full_cfg) != _DELIVERY_FULL_PROFILE_KEYS
+    ):
+        _fail(REASON_INVALID_FORMAT, fpath, "invalid full_hard_isolated keys")
+    full_a20 = _require_str(full_cfg, "a20_hard_isolation_status", fpath)
+    if full_a20 not in VERIFICATION_STATUSES:
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{fpath}.a20_hard_isolation_status",
+            f"unsupported status {full_a20!r}",
+        )
+    full_plat = _require_str(full_cfg, "platform_enforcement", fpath)
+    if full_plat == PLATFORM_ENFORCEMENT_EMPIRICAL_PARTIAL:
+        _fail(
+            REASON_RELEASE_FENCE,
+            f"{fpath}.platform_enforcement",
+            "empirically_probed_partial cannot satisfy full_hard_isolated",
+        )
+    if full_plat not in VERIFICATION_STATUSES:
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{fpath}.platform_enforcement",
+            f"unsupported platform_enforcement {full_plat!r}",
+        )
+    full_rel = _require_bool(
+        full_cfg, "full_hard_isolated_release_allowed", fpath
+    )
+    if full_rel and (full_a20 != "verified" or full_plat != "verified"):
+        _fail(
+            REASON_RELEASE_FENCE,
+            f"{fpath}.full_hard_isolated_release_allowed",
+            "full_hard_isolated_release_allowed=True rejected while "
+            "hard isolation or platform enforcement is unverified",
+        )
+    full_reqs = full_cfg.get("requires_signoffs")
+    if not isinstance(full_reqs, list) or not full_reqs or not all(
+        isinstance(item, str) and item.strip() for item in full_reqs
+    ):
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{fpath}.requires_signoffs",
+            "expected non-empty list[str]",
+        )
+
+    tr_cfg = profiles.get("three_repo_enforced")
+    tpath = f"{path}.three_repo_enforced"
+    if (
+        not isinstance(tr_cfg, Mapping)
+        or set(tr_cfg) != _DELIVERY_THREE_REPO_PROFILE_KEYS
+    ):
+        _fail(
+            REASON_INVALID_FORMAT,
+            tpath,
+            "invalid three_repo_enforced keys",
+        )
+    signoffs = delivery_doc.get("sign_off_status")
+    if not isinstance(signoffs, Mapping):
+        _fail(
+            REASON_INVALID_FORMAT,
+            "delivery.sign_off_status",
+            "expected sign_off_status mapping",
+        )
+    validate_release_fence(
+        {
+            "deployment_profile": DEPLOYMENT_PROFILE_THREE_REPO_ENFORCED,
+            "a20_hard_isolation_status": tr_cfg["a20_hard_isolation_status"],
+            "a20_three_repo_delivery_status": tr_cfg[
+                "a20_three_repo_delivery_status"
+            ],
+            "platform_enforcement": tr_cfg["platform_enforcement"],
+            "empirical_probe_digest": tr_cfg["empirical_probe_digest"],
+            "residual_risks": tr_cfg["residual_risks"],
+            "residual_risks_acknowledged": tr_cfg[
+                "residual_risks_acknowledged"
+            ],
+            "web_consumer_signoff": signoffs.get("web_consumer"),
+            "manuscript_consumer_signoff": signoffs.get("manuscript_consumer"),
+            "release_owner_signoff": signoffs.get("release_owner"),
+            "full_hard_isolated_release_allowed": tr_cfg[
+                "full_hard_isolated_release_allowed"
+            ],
+            "three_repo_release_allowed": tr_cfg["three_repo_release_allowed"],
+        },
+        path=tpath,
+        forbidden=forbidden,
+        expected_empirical_probe_digest=expected_empirical_probe_digest,
+    )
+    if tr_cfg["continuation_strategy"] != "fresh_start_artifact_seeded":
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{tpath}.continuation_strategy",
+            "expected 'fresh_start_artifact_seeded'",
+        )
+    if tr_cfg["analysis_time_unit"] != "minutes":
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{tpath}.analysis_time_unit",
+            "expected 'minutes'",
+        )
+    stop_min = _require_non_neg_int(tr_cfg, "stop_reserve_seconds_min", tpath)
+    if stop_min < 60:
+        _fail(
+            REASON_RELEASE_FENCE,
+            f"{tpath}.stop_reserve_seconds_min",
+            "stop_reserve_seconds_min must be at least 60",
+        )
+    tr_reqs = tr_cfg.get("requires_signoffs")
+    if tr_reqs != [
+        "web_consumer",
+        "manuscript_consumer",
+        "release_owner",
+    ]:
+        _fail(
+            REASON_INVALID_FORMAT,
+            f"{tpath}.requires_signoffs",
+            "expected web_consumer, manuscript_consumer, release_owner",
+        )
+    return {
+        "default_profile": "legacy",
+        "supported_profiles": list(supported),
+        "full_hard_isolated": dict(full_cfg),
+        "three_repo_enforced": dict(tr_cfg),
     }
 
 
@@ -1720,6 +2292,7 @@ def build_delivery_provenance_sidecar(
     exclusions: Mapping[str, Any] | None = None,
     forbidden: frozenset[str] = _FORBIDDEN_PRIVATE_FIELDS,
     expected_lock: Mapping[str, Any] | None = None,
+    expected_empirical_probe_digest: str | None = None,
 ) -> dict[str, Any]:
     """Build and strictly validate a genome_delivery provenance sidecar."""
     for label, section in (
@@ -1863,7 +2436,11 @@ def build_delivery_provenance_sidecar(
     fence = (
         build_release_fence()
         if release_fence is None
-        else validate_release_fence(release_fence)
+        else validate_release_fence(
+            release_fence,
+            forbidden=forbidden,
+            expected_empirical_probe_digest=expected_empirical_probe_digest,
+        )
     )
     default_denominators = {
         "total_runs": len(validated_views),
@@ -1918,7 +2495,10 @@ def build_delivery_provenance_sidecar(
     if exclusions is not None:
         payload["exclusions"] = dict(exclusions)
     return validate_delivery_provenance_sidecar(
-        payload, forbidden=forbidden, expected_lock=expected_lock
+        payload,
+        forbidden=forbidden,
+        expected_lock=expected_lock,
+        expected_empirical_probe_digest=expected_empirical_probe_digest,
     )
 
 
@@ -1928,6 +2508,7 @@ def validate_delivery_provenance_sidecar(
     path: str = "provenance_sidecar",
     forbidden: frozenset[str] = _FORBIDDEN_PRIVATE_FIELDS,
     expected_lock: Mapping[str, Any] | None = None,
+    expected_empirical_probe_digest: str | None = None,
 ) -> dict[str, Any]:
     """Fail-closed validation of a genome_delivery provenance sidecar."""
     if not isinstance(payload, Mapping):
@@ -2028,7 +2609,10 @@ def validate_delivery_provenance_sidecar(
         expected_lock=expected_lock,
     )
     release_fence = validate_release_fence(
-        payload["release_fence"], path=f"{path}.release_fence"
+        payload["release_fence"],
+        path=f"{path}.release_fence",
+        forbidden=forbidden,
+        expected_empirical_probe_digest=expected_empirical_probe_digest,
     )
 
     axes_runs = set(verdict_axes_summary["by_run"])
@@ -2112,6 +2696,7 @@ def write_delivery_provenance_sidecar(
     exclusions: Mapping[str, Any] | None = None,
     forbidden: frozenset[str] = _FORBIDDEN_PRIVATE_FIELDS,
     expected_lock: Mapping[str, Any] | None = None,
+    expected_empirical_probe_digest: str | None = None,
 ) -> Path:
     """Validate and atomically write a provenance sidecar via audit_common."""
     sidecar = build_delivery_provenance_sidecar(
@@ -2127,6 +2712,7 @@ def write_delivery_provenance_sidecar(
         exclusions=exclusions,
         forbidden=forbidden,
         expected_lock=expected_lock,
+        expected_empirical_probe_digest=expected_empirical_probe_digest,
     )
     extra = {
         "contract_name": sidecar["contract_name"],
@@ -2161,6 +2747,7 @@ def load_and_validate_delivery_provenance_sidecar(
     *,
     forbidden: frozenset[str] = _FORBIDDEN_PRIVATE_FIELDS,
     expected_lock: Mapping[str, Any] | None = None,
+    expected_empirical_probe_digest: str | None = None,
 ) -> dict[str, Any]:
     """Read and strictly validate a written genome_delivery sidecar file."""
     try:
@@ -2187,6 +2774,7 @@ def load_and_validate_delivery_provenance_sidecar(
         path="provenance_sidecar",
         forbidden=forbidden,
         expected_lock=expected_lock,
+        expected_empirical_probe_digest=expected_empirical_probe_digest,
     )
 
 
